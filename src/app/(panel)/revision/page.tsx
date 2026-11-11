@@ -10,18 +10,19 @@ import { adherenciaDieta } from "@/lib/adherenciaDieta";
 
 import { SELECT_DIETA_COMPLETA, type ComidaEstructurada } from "@/lib/dietas";
 import type { Dieta } from "@/lib/tipos";
+import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/lib/listosSubir";
+import { hoyMadrid } from "@/lib/revisionCliente";
 export const dynamic = "force-dynamic";
 
 const DIA = 86400000;
 
 /**
- * Ronda de revisión: todos los clientes activos, uno detrás de otro, con
- * lo que hace falta para decidir el ajuste de la semana. Primero los que
- * aún no tienen ajuste esta semana.
+ * Revisiones: el tablero de la semana y, al abrir a alguien, todo lo que
+ * hace falta para decidir su ajuste de dieta y de entreno.
  */
 export default async function PaginaRevision() {
   const supabase = await crearClienteServidor();
-  const hoyISO = new Date().toLocaleDateString("sv-SE");
+  const hoyISO = hoyMadrid(new Date().getTime());
   const lunes = lunesDe(hoyISO);
   const lunesPasado = new Date(new Date(lunes + "T00:00:00").getTime() - 7 * DIA)
     .toISOString()
@@ -39,10 +40,12 @@ export default async function PaginaRevision() {
     { data: respuestas },
     { data: ajustes },
     { data: comidasHechas },
+    { data: sesionesSeries },
+    { data: hechas },
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, nombre, objetivo, objetivo_ritmo_semanal_pct, avatar_url")
+      .select("id, nombre, objetivo, objetivo_ritmo_semanal_pct, avatar_url, proxima_revision, revision_cada_semanas")
       .eq("rol", "cliente")
       .eq("estado", "activo")
       .order("nombre"),
@@ -54,7 +57,12 @@ export default async function PaginaRevision() {
     supabase.from("sesiones").select("cliente_id, fecha_inicio, sensacion").gte("fecha_inicio", hace14dias),
     supabase
       .from("rutinas")
-      .select("cliente_id, semana_actual, rutina_dias ( semana, opcional )")
+      .select(
+        `cliente_id, semana_actual,
+         rutina_dias ( semana, orden, opcional,
+           rutina_ejercicios ( id, ejercicio_id, ejercicios ( nombre ),
+             series_prescritas ( tipo, kg, reps, reps_max, rir ) ) )`
+      )
       .eq("activa", true)
       .not("cliente_id", "is", null),
     /* Las dos dietas completas: el ajuste propone gramos concretos */
@@ -73,7 +81,24 @@ export default async function PaginaRevision() {
       .from("comidas_hechas")
       .select("cliente_id, fecha")
       .gte("fecha", new Date(new Date().setDate(new Date().getDate() - 14)).toLocaleDateString("sv-SE")),
+    /* Lo hecho en cuatro semanas, serie a serie: de ahí salen las subidas de carga */
+    supabase
+      .from("sesiones")
+      .select(
+        `cliente_id, fecha_inicio,
+         series_realizadas ( kg, reps, rir, completada, tipo, ejercicio_sustituto_id,
+           rutina_ejercicios ( ejercicio_id ) )`
+      )
+      .gte("fecha_inicio", new Date(new Date().setDate(new Date().getDate() - 28)).toISOString()),
+    /* Revisiones ya cerradas esta semana (si la tabla aún no existe, viene vacío) */
+    supabase.from("revisiones_hechas").select("cliente_id, delta_kcal, subidas, nota").eq("semana", lunes),
   ]);
+
+  const listos = listosParaSubir(
+    (rutinas ?? []) as unknown as RutinaParaSubir[],
+    (sesionesSeries ?? []) as unknown as SesionParaSubir[],
+    new Map((clientes ?? []).map((c) => [c.id as string, c.nombre as string]))
+  );
 
   const textoPregunta = new Map((preguntas ?? []).map((p) => [p.id as string, p.texto as string]));
   const ordenPregunta = new Map((preguntas ?? []).map((p) => [p.id as string, p.orden as number]));
@@ -135,6 +160,8 @@ export default async function PaginaRevision() {
 
     const foto = ultimaFoto.get(c.id);
     const ajuste = (ajustes ?? []).find((a) => a.cliente_id === c.id);
+    const hecha = (hechas ?? []).find((h) => h.cliente_id === c.id);
+    const diasRutina = (rutina?.rutina_dias ?? []) as { semana: number }[];
 
     return {
       id: c.id as string,
@@ -143,6 +170,15 @@ export default async function PaginaRevision() {
       objetivo: (c.objetivo as string | null) ?? null,
       pesoMedio: ultima?.mediaPeso ?? null,
       variacionPct: ultima?.variacionPct ?? null,
+      semanas: semanas.slice(-4).map((s) => ({ inicio: s.inicioSemana, media: s.mediaPeso, variacionPct: s.variacionPct })),
+      tienePeso: ultima?.inicioSemana === lunesPasado,
+      tieneFoto: !!foto && foto.fecha >= lunesPasado,
+      proximaRevision: (c.proxima_revision as string | null) ?? null,
+      cadaSemanas: (c.revision_cada_semanas as number | null) ?? 4,
+      listos: listos.filter((l) => l.clienteId === c.id),
+      semanaRutina: rutina ? Number(rutina.semana_actual) : null,
+      totalSemanas: Math.max(1, ...diasRutina.map((d) => d.semana)),
+      hecha: hecha ? { delta: Number(hecha.delta_kcal), subidas: Number(hecha.subidas), nota: (hecha.nota as string | null) ?? null } : null,
       ritmo,
       entrenos: diasPasada,
       objetivoEntrenos: objetivo,
@@ -163,8 +199,5 @@ export default async function PaginaRevision() {
     };
   });
 
-  /* Primero lo pendiente */
-  fichas.sort((a, b) => Number(a.ajustadoEstaSemana !== null) - Number(b.ajustadoEstaSemana !== null));
-
-  return <RondaRevision fichas={fichas} />;
+  return <RondaRevision fichas={fichas} hoy={hoyISO} lunes={lunes} />;
 }

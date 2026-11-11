@@ -5,6 +5,7 @@ import { Logo } from "@/componentes/ui";
 import BarraInferior from "@/componentes/BarraInferior";
 import BotonSalir from "@/componentes/BotonSalir";
 import InsigniaApp from "@/componentes/InsigniaApp";
+import { hoyMadrid } from "@/lib/revisionCliente";
 
 /**
  * Armazón del panel de entrenador. Comprueba el rol en servidor:
@@ -43,6 +44,14 @@ export default async function LayoutPanel({
     if (m.remitente === "cliente") esperando++;
   }
 
+  /* Revisiones que tocan hoy o van atrasadas: el número de su pestaña */
+  const { count: revisionesHoy } = await supabase
+    .from("profiles")
+    .select("id", { count: "exact", head: true })
+    .eq("rol", "cliente")
+    .eq("estado", "activo")
+    .lte("proxima_revision", hoyMadrid(new Date().getTime()));
+
   return (
     /* La barra del panel es más baja que la del cliente (68 px frente a
      * 89): se redefine aquí para que el chat, que comparte componente,
@@ -67,7 +76,7 @@ export default async function LayoutPanel({
       </main>
 
       <InsigniaApp n={esperando} />
-      <BarraInferior esperando={esperando} />
+      <BarraInferior esperando={esperando} revisiones={revisionesHoy ?? 0} />
     </div>
   );
 }

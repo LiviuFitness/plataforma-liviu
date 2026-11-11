@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, Check, AlertCircle } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { Avatar } from "@/componentes/ui";
-import type { ListoParaSubir } from "@/lib/listosSubir";
+import { subirCarga, type ListoParaSubir } from "@/lib/listosSubir";
 
 const kg = (n: number) => String(n).replace(".", ",");
 
@@ -32,29 +32,13 @@ export default function ListosSubir({
   async function subir(it: ListoParaSubir) {
     setTrabajando(it.clave);
     setError("");
-    const supabase = crearClienteNavegador();
-    const delta = it.kgNuevo - it.kgActual;
-    const { data: series, error: e1 } = await supabase
-      .from("series_prescritas")
-      .select("id, kg")
-      .in("rutina_ejercicio_id", it.rutinaEjercicioIds)
-      .neq("tipo", "calentamiento")
-      .not("kg", "is", null);
-    if (e1 || !series) {
-      setTrabajando(null);
+    const resultado = await subirCarga(crearClienteNavegador(), it);
+    setTrabajando(null);
+    if (resultado === "error") {
       setError("No se pudo subir. Inténtalo de nuevo.");
       return;
     }
-    const resultados = await Promise.all(
-      series.map((s) =>
-        supabase
-          .from("series_prescritas")
-          .update({ kg: Math.round((Number(s.kg) + delta) * 100) / 100 })
-          .eq("id", s.id)
-      )
-    );
-    setTrabajando(null);
-    if (resultados.some((r) => r.error)) {
+    if (resultado === "parcial") {
       setError(`Se subió solo en parte: revisa la rutina de ${it.nombre.split(" ")[0]}.`);
     }
     setSubidos((prev) => new Set(prev).add(it.clave));

@@ -59,7 +59,26 @@ function grupo(a: Alimento): Grupo | null {
 
 const cinco = (g: number) => Math.max(5, Math.round(g / 5) * 5);
 
-export function proponerAjuste(plan: { dieta: Dieta; comidas: ComidaEstructurada[] }, deltaKcal: number): PropuestaAjuste {
+/** De dónde sale el cambio: lo de siempre (75 % hidratos, 25 % grasa),
+ * solo de los hidratos o solo de la grasa */
+export type RepartoAjuste = "repartido" | "hidratos" | "grasas";
+
+const REPARTO: Record<RepartoAjuste, Record<Grupo, number>> = {
+  repartido: { carb: 0.75, gras: 0.25 },
+  hidratos: { carb: 1, gras: 0 },
+  grasas: { carb: 0, gras: 1 },
+};
+
+/**
+ * `manual`: gramos puestos a mano por el entrenador (por id de alimento
+ * de la comida); mandan sobre lo calculado.
+ */
+export function proponerAjuste(
+  plan: { dieta: Dieta; comidas: ComidaEstructurada[] },
+  deltaKcal: number,
+  reparto: RepartoAjuste = "repartido",
+  manual: Record<string, number> = {}
+): PropuestaAjuste {
   const { dieta, comidas } = plan;
   const itemsA = comidas.flatMap((c) => itemsDeOpcion(c, 0).filter((i) => i.alimentos));
   const nuevos = new Map<string, number>();
@@ -69,7 +88,7 @@ export function proponerAjuste(plan: { dieta: Dieta; comidas: ComidaEstructurada
   const disponible: Record<Grupo, number> = { carb: kcalDe("carb"), gras: kcalDe("gras") };
   /* 75/25, y lo que no quepa en un grupo (como mucho un 40 % de lo suyo)
    * pasa al otro */
-  const kcal: Record<Grupo, number> = { carb: deltaKcal * 0.75, gras: deltaKcal * 0.25 };
+  const kcal: Record<Grupo, number> = { carb: deltaKcal * REPARTO[reparto].carb, gras: deltaKcal * REPARTO[reparto].gras };
   for (const [m, otro] of [["carb", "gras"], ["gras", "carb"]] as const) {
     const tope = disponible[m] * 0.4;
     if (Math.abs(kcal[m]) > tope) {
@@ -106,6 +125,14 @@ export function proponerAjuste(plan: { dieta: Dieta; comidas: ComidaEstructurada
         if (g !== Number(i.gramos)) nuevos.set(i.id, g);
       }
     }
+  }
+
+  /* Lo puesto a mano manda; si lo deja como estaba, no es un cambio */
+  const todos = new Map(comidas.flatMap((c) => (c.dieta_comida_alimentos ?? []).map((i) => [i.id, Number(i.gramos)] as const)));
+  for (const [id, g] of Object.entries(manual)) {
+    if (!todos.has(id)) continue;
+    if (g === todos.get(id)) nuevos.delete(id);
+    else nuevos.set(id, g);
   }
 
   const cambios: CambioAlimento[] = comidas.flatMap((c) =>

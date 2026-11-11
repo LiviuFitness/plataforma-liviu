@@ -2,7 +2,6 @@ import Link from "next/link";
 import {
   CalendarCheck,
   ClipboardCheck,
-  CalendarClock,
   ChevronRight,
   Inbox,
   Wallet,
@@ -12,13 +11,13 @@ import {
   Trophy,
   Users,
   Dumbbell,
-  ListChecks,
-  UtensilsCrossed,
+  HeartPulse,
+  Reply,
   Flame,
 } from "lucide-react";
 import { crearClienteServidor } from "@/lib/supabase/servidor";
 import { Avatar, IconoTarjeta, PuntoEstado } from "@/componentes/ui";
-import { claseTono, estadoRevision, fechaRevision, hoyMadrid } from "@/lib/revisionCliente";
+import { estadoRevision, hoyMadrid } from "@/lib/revisionCliente";
 import type { Alerta } from "@/lib/tipos";
 import { calcularRevisionSemanal } from "@/lib/revision";
 import { cuandoRenueva, proximaRenovacion } from "@/lib/renovaciones";
@@ -58,8 +57,13 @@ function agrupar(filas: { cliente_id: string; fecha: string }[]): Map<string, st
   return m;
 }
 
-/** Pantalla "Hoy": estado del estudio de un vistazo. */
-export default async function PaginaHoy() {
+/**
+ * Pantalla "Hoy". Dos vistas: «Pendiente», solo lo que pide hacer algo y
+ * por orden de urgencia (responder, entrenos por ver, revisiones,
+ * seguimiento, cobros), y «Resumen», las cifras y lo informativo.
+ */
+export default async function PaginaHoy({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
+  const resumen = (await searchParams).vista === "resumen";
   const supabase = await crearClienteServidor();
 
   const [
@@ -552,270 +556,226 @@ export default async function PaginaHoy() {
       };
     });
 
+  const revisionesYa = revisionesSemana.filter((r) => r.dias <= 0);
+  const haySeguimiento =
+    enRiesgo.length + enfrian.length + alegrias.length + mesociclos.length + listos.length + listosParaAvanzar.length + recordatorios.length > 0;
+
   return (
     <>
       <h1 className="h1">Hoy</h1>
-      <div className="sub mb-4 first-letter:uppercase">{fecha} · así va tu estudio</div>
+      <div className="sub mb-4 first-letter:uppercase">{fecha}</div>
 
-      {/* Las cifras, cada una con de qué habla. Un número solo ("6%") no
-        * dice si eso es bueno, malo o normal. En el móvil van compactas en
-        * fila: apiladas a tarjeta entera se comían la pantalla antes de
-        * enseñar nada que hacer. */}
-      <div className="grid grid-cols-3 gap-2 sm:flex sm:gap-3 mb-5">
-        <div className="tarjeta !mb-0 flex-1 min-w-0 !p-3 sm:!p-4 text-center sm:text-left">
-          <div className="titulo-tarjeta !text-[10px] sm:!text-[11.5px]">Clientes</div>
-          <div className="num-grande !text-[23px] sm:!text-[30px]">
-            {listaClientes.length}
-          </div>
-          <div className="hidden sm:block text-atenuado text-[12px] mt-1.5 leading-snug">
-            {esperandoRespuesta.length === 0
-              ? "Nadie esperando respuesta"
-              : `${esperandoRespuesta.length} esperando respuesta en el chat`}
-          </div>
-        </div>
-
-        <div className="tarjeta !mb-0 flex-1 min-w-0 !p-3 sm:!p-4 text-center sm:text-left">
-          <div className="titulo-tarjeta !text-[10px] sm:!text-[11.5px]">
-            Entrenos
-          </div>
-          <div className="flex items-baseline gap-2 justify-center sm:justify-start flex-wrap">
-            <span className="num-grande !text-[23px] sm:!text-[30px]">
-              {entrenosEstaSemana}
-            </span>
-            {/* La comparación se calcula con las sesiones reales de las dos
-              * semanas, no con la adherencia: mezclar métricas en una
-              * flecha es la forma más fácil de mentir sin querer. */}
-            {entrenosSemanaPasada > 0 && (
-              <span
-                className="hidden sm:flex items-center gap-0.5 text-[12px] font-semibold"
-                style={{
-                  color:
-                    entrenosEstaSemana >= entrenosSemanaPasada
-                      ? "var(--color-verde)"
-                      : "var(--color-aviso)",
-                }}
-              >
-                {entrenosEstaSemana >= entrenosSemanaPasada ? (
-                  <TrendingUp size={12} />
-                ) : (
-                  <TrendingDown size={12} />
-                )}
-                {entrenosEstaSemana - entrenosSemanaPasada > 0 ? "+" : ""}
-                {entrenosEstaSemana - entrenosSemanaPasada}
-              </span>
-            )}
-          </div>
-          <div className="hidden sm:block text-atenuado text-[12px] mt-1.5 leading-snug">
-            Esta semana · la pasada, {entrenosSemanaPasada}
-          </div>
-        </div>
-
-        <div className="tarjeta !mb-0 flex-1 min-w-0 !p-3 sm:!p-4 text-center sm:text-left">
-          <div className="titulo-tarjeta !text-[10px] sm:!text-[11.5px]">En riesgo</div>
-          <div
-            className={`num-grande !text-[23px] sm:!text-[30px] ${
-              enRiesgo.length > 0 ? "text-peligro" : ""
+      <div className="flex gap-1 p-1 rounded-[12px] bg-campo border border-borde-2 mb-4">
+        {(
+          [
+            ["/hoy", "Pendiente", !resumen],
+            ["/hoy?vista=resumen", "Resumen", resumen],
+          ] as const
+        ).map(([href, t, activa]) => (
+          <Link
+            key={href}
+            href={href}
+            className={`flex-1 text-center text-[13px] font-semibold py-2 rounded-[9px] ${
+              activa ? "bg-panel text-white border border-borde" : "text-atenuado"
             }`}
           >
-            {enRiesgo.length}
-          </div>
-          <div className="hidden sm:block text-atenuado text-[12px] mt-1.5 leading-snug">
-            Adherencia media {media}% · últimos 28 días
-          </div>
-        </div>
+            {t}
+          </Link>
+        ))}
       </div>
 
-      {/* Todo agrupado por tema, cada grupo con su título: así se sabe de
-        * un vistazo dónde está cada cosa. En escritorio, dos columnas: a la
-        * izquierda lo que pide hacer algo hoy; en el móvil se apila. */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] lg:gap-x-5">
-        <div>
-          <GrupoPanel titulo="PARA HOY" Icono={ListChecks} color="var(--color-peligro)">
-            {/* Un lead sin contestar es lo único que caduca de verdad */}
-            {(leadsNuevos ?? 0) > 0 && (
-              <Link href="/leads" className="tarjeta tarjeta-acento !p-4 mb-5 flex items-center gap-3">
-                <Inbox size={20} className="text-acento shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-[14.5px]">
-                    {leadsNuevos} {leadsNuevos === 1 ? "lead nuevo" : "leads nuevos"} sin
-                    contestar
-                  </div>
-                  <div className="text-atenuado text-[12.5px]">del QR de planes</div>
-                </div>
-                <ChevronRight size={16} className="text-atenuado shrink-0" />
-              </Link>
-            )}
-            <EntrenosPorVer
-              nombres={new Map(listaClientes.map((c) => [c.id as string, c.nombre as string]))}
-              fotos={fotoDe}
-              records={recordPorCliente}
-            />
-            <div className="superficie px-4 mb-6">
-              {revisionesSemana.map((r) => (
-                <Link key={`rev-${r.id}`} href={`/clientes/${r.id}`} className="fila">
-                  <Avatar nombre={r.nombre} tamano={34} foto={fotoDe.get(r.id)} />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-bold text-[14.5px] leading-tight break-words">{r.nombre}</div>
-                    <div className="text-texto-2 text-[12.5px] break-words first-letter:uppercase">
-                      Revisión {r.tono === "atrasada" ? `atrasada (era ${fechaRevision(r.fecha)})` : fechaRevision(r.fecha)}
+      {!resumen ? (
+        <>
+          {((leadsNuevos ?? 0) > 0 || esperandoRespuesta.length > 0) && (
+            <GrupoPanel titulo="RESPONDER" Icono={Reply} color="var(--color-peligro)">
+              <div className="superficie px-4">
+                {/* Un lead sin contestar es lo único que caduca de verdad */}
+                {(leadsNuevos ?? 0) > 0 && (
+                  <Link href="/leads" className="fila">
+                    <Inbox size={20} className="text-acento shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-[14.5px] leading-tight">
+                        {leadsNuevos} {leadsNuevos === 1 ? "lead nuevo" : "leads nuevos"} sin contestar
+                      </div>
+                      <div className="text-texto-2 text-[12.5px]">del QR de planes</div>
                     </div>
-                  </div>
-                  <span className={`text-[11.5px] font-bold rounded-full px-2 py-0.5 shrink-0 inline-flex items-center gap-1 ${claseTono[r.tono]}`}>
-                    <CalendarClock size={11} /> {r.corto}
-                  </span>
-                </Link>
-              ))}
-
-              {enRiesgo.length === 0 && listosParaAvanzar.length === 0 && revisionesSemana.length === 0 && (
-                <div className="text-atenuado text-[13.5px] py-4 text-center">
-                  Nada pendiente: todos al día.
-                </div>
-              )}
-
-              {enRiesgo.map((r) => (
-                <Link key={r.clienteId} href={`/clientes/${r.clienteId}`} className="fila">
-                  <Avatar nombre={r.nombre} tamano={34} foto={fotoDe.get(r.clienteId)} />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-bold text-[14.5px] leading-tight flex items-center gap-2">
-                      {r.nombre}
-                      <PuntoEstado nivel={r.score >= 5 ? "riesgo" : "atencion"} />
+                    <ChevronRight size={16} className="text-atenuado shrink-0" />
+                  </Link>
+                )}
+                {esperandoRespuesta.map((c) => (
+                  <Link key={c.id} href={`/clientes/${c.id}?vista=chat`} className="fila">
+                    <Avatar nombre={c.nombre} tamano={34} foto={fotoDe.get(c.id)} />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-[14.5px] leading-tight break-words">{c.nombre}</div>
+                      <div className="text-texto-2 text-[12.5px]">Te ha escrito</div>
                     </div>
-                    <div className="text-texto-2 text-[12.5px] break-words">{r.motivos[0]}</div>
-                  </div>
-                  <ChevronRight size={16} className="text-atenuado shrink-0" />
-                </Link>
-              ))}
-
-              {listosParaAvanzar.map((a, i) => (
-                <Link key={`av-${i}`} href={`/clientes/${a.cliente_id}`} className="fila">
-                  <Avatar nombre={a.nombre} tamano={34} foto={fotoDe.get(a.cliente_id)} />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-bold text-[14.5px] leading-tight">{a.nombre}</div>
-                    <div className="text-texto-2 text-[12.5px] break-words">{a.mensaje}</div>
-                  </div>
-                  <CalendarCheck size={17} className="text-acento shrink-0" />
-                </Link>
-              ))}
-            </div>
-            <Recordatorios items={recordatorios} />
-          </GrupoPanel>
-
-          {(esperandoRespuesta.length > 0 || enfrian.length > 0 || alegrias.length > 0) && (
-            <GrupoPanel titulo="CLIENTES" Icono={Users} color="var(--color-turquesa)">
-            {esperandoRespuesta.length > 0 && (
-              <>
-                <div className="titulo-seccion">Te han escrito</div>
-                <div className="superficie px-4 mb-6">
-                  {esperandoRespuesta.map((c) => (
-                    <Link key={c.id} href={`/clientes/${c.id}?vista=chat`} className="fila">
-                      <Avatar nombre={c.nombre} tamano={34} foto={fotoDe.get(c.id)} />
-                      <span className="flex-1 min-w-0 text-[14px] font-semibold leading-tight">
-                        {c.nombre}
-                      </span>
-                      <MessageCircle
-                        size={16}
-                        className="text-acento shrink-0"
-                        fill="currentColor"
-                      />
-                    </Link>
-                  ))}
-                </div>
-              </>
-            )}
-              <MensajesSugeridos items={enfrian} titulo="Se están enfriando" />
-              <MensajesSugeridos items={alegrias} titulo="Mensajes sugeridos" />
+                    <MessageCircle size={16} className="text-acento shrink-0" fill="currentColor" />
+                  </Link>
+                ))}
+              </div>
             </GrupoPanel>
           )}
 
-          <GrupoPanel titulo="DIETA" Icono={UtensilsCrossed} color="var(--color-verde)">
-            {/* La revisión semanal: destacada lunes y martes, discreta el resto */}
-            <Link
-              href="/revision"
-              className={`tarjeta !p-4 mb-5 flex items-center gap-3 anim-pulsable ${
-                (hoyFecha.getDay() + 6) % 7 <= 1 ? "tarjeta-verde" : ""
-              }`}
-            >
-              <ClipboardCheck size={20} className="text-verde shrink-0" />
-              <div className="flex-1 min-w-0">
-                <div className="font-bold text-[14.5px]">Ronda de revisión semanal</div>
-                <div className="text-atenuado text-[12.5px]">
-                  {listaClientes.length} {listaClientes.length === 1 ? "cliente" : "clientes"}, uno tras otro, con su ajuste de dieta
+          <EntrenosPorVer
+            nombres={new Map(listaClientes.map((c) => [c.id as string, c.nombre as string]))}
+            fotos={fotoDe}
+            records={recordPorCliente}
+          />
+
+          <GrupoPanel titulo="REVISIONES" Icono={ClipboardCheck} color="var(--color-verde)">
+            <Link href="/revision" className="tarjeta tarjeta-verde !p-4 mb-5 block anim-pulsable">
+              <div className="flex items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-[14.5px] leading-tight">
+                    {revisionesSemana.length === 0
+                      ? "Ninguna con fecha esta semana"
+                      : `${revisionesSemana.length} ${revisionesSemana.length === 1 ? "revisión" : "revisiones"} esta semana`}
+                  </div>
+                  <div className="text-texto-2 text-[12.5px] leading-snug break-words">
+                    {revisionesYa.length > 0
+                      ? `${revisionesYa.length === 1 ? "Toca ya" : "Tocan ya"}: ${revisionesYa.map((r) => r.nombre.split(" ")[0]).join(", ")}`
+                      : "Abrir el tablero de la semana"}
+                  </div>
                 </div>
+                {revisionesYa.length > 0 && <span className="badge">{revisionesYa.length}</span>}
+                <ChevronRight size={16} className="text-atenuado shrink-0" />
               </div>
-              <ChevronRight size={16} className="text-atenuado shrink-0" />
             </Link>
             {tocaRevisar.length > 0 && (
               <>
-                <div className="flex items-baseline justify-between">
-                  <div className="titulo-seccion">Toca revisar la dieta</div>
-                  <span className="text-atenuado text-[12px]">4 semanas o más</span>
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="titulo-seccion">Dieta sin tocar</div>
+                  <span className="text-atenuado text-[12px] shrink-0">4 semanas o más</span>
                 </div>
                 <div className="superficie px-4 mb-6">
                   {tocaRevisar.map((r) => (
-                    <Link
-                      key={r.clienteId}
-                      href={`/clientes/${r.clienteId}?vista=progreso`}
-                      className="fila"
-                    >
+                    <Link key={r.clienteId} href={`/clientes/${r.clienteId}?vista=progreso`} className="fila">
                       <Avatar nombre={r.nombre} tamano={34} foto={fotoDe.get(r.clienteId)} />
                       <div className="flex-1 min-w-0">
-                        <div className="font-bold text-[14.5px] leading-tight break-words">
-                          {r.nombre}
-                        </div>
+                        <div className="font-bold text-[14.5px] leading-tight break-words">{r.nombre}</div>
                         <div className="text-texto-2 text-[12.5px] leading-snug break-words">
-                          {r.nuncaAjustada
-                            ? `Sin ajustes desde que empezó, hace ${r.dias} días`
-                            : `Último ajuste hace ${r.dias} días`}{" "}
-                          · {r.kcal.toLocaleString("es-ES")} kcal
+                          {r.nuncaAjustada ? `Sin ajustes en ${r.dias} días` : `Último ajuste hace ${r.dias} días`}
                         </div>
                         {r.estancadoSemanas > 0 && (
-                          <div className="text-aviso text-[12px] font-semibold">
-                            Peso estancado {r.estancadoSemanas} semanas
-                          </div>
+                          <div className="text-aviso text-[12px] font-semibold">Peso estancado {r.estancadoSemanas} semanas</div>
                         )}
                       </div>
-                      <CalendarClock size={17} className="text-aviso shrink-0" />
+                      <ChevronRight size={16} className="text-atenuado shrink-0" />
                     </Link>
                   ))}
                 </div>
               </>
             )}
           </GrupoPanel>
-        </div>
 
-        <div>
+          {haySeguimiento && (
+            <GrupoPanel titulo="SEGUIMIENTO" Icono={HeartPulse} color="var(--color-turquesa)">
+              {enRiesgo.length > 0 && (
+                <>
+                  <div className="titulo-seccion">En riesgo</div>
+                  <div className="superficie px-4 mb-6">
+                    {enRiesgo.map((r) => (
+                      <Link key={r.clienteId} href={`/clientes/${r.clienteId}`} className="fila">
+                        <Avatar nombre={r.nombre} tamano={34} foto={fotoDe.get(r.clienteId)} />
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold text-[14.5px] leading-tight flex items-center gap-2 break-words">
+                            {r.nombre}
+                            <PuntoEstado nivel={r.score >= 5 ? "riesgo" : "atencion"} />
+                          </div>
+                          <div className="text-texto-2 text-[12.5px] break-words">{r.motivos[0]}</div>
+                        </div>
+                        <ChevronRight size={16} className="text-atenuado shrink-0" />
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
+              <MensajesSugeridos items={enfrian} titulo="Se están enfriando" />
+              <MensajesSugeridos items={alegrias} titulo="Mensajes sugeridos" />
+              {(mesociclos.length > 0 || listosParaAvanzar.length > 0) && (
+                <>
+                  <div className="titulo-seccion">Rutinas</div>
+                  <div className="superficie px-4 mb-6">
+                    {mesociclos.map((m) => (
+                      <Link key={m.clienteId} href={`/clientes/${m.clienteId}?vista=entreno`} className="fila">
+                        <Avatar nombre={m.nombre} tamano={34} foto={fotoDe.get(m.clienteId)} />
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold text-[14.5px] leading-tight break-words">{m.nombre}</div>
+                          <div className="text-texto-2 text-[12.5px] leading-snug break-words">{m.estado}</div>
+                        </div>
+                        <ChevronRight size={16} className="text-atenuado shrink-0" />
+                      </Link>
+                    ))}
+                    {listosParaAvanzar.map((a, i) => (
+                      <Link key={`av-${i}`} href={`/clientes/${a.cliente_id}`} className="fila">
+                        <Avatar nombre={a.nombre} tamano={34} foto={fotoDe.get(a.cliente_id)} />
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold text-[14.5px] leading-tight break-words">{a.nombre}</div>
+                          <div className="text-texto-2 text-[12.5px] break-words">{a.mensaje}</div>
+                        </div>
+                        <CalendarCheck size={17} className="text-acento shrink-0" />
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
+              {listos.length > 0 && (
+                <>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="titulo-seccion">Listos para subir</div>
+                    <span className="text-atenuado text-[12px] shrink-0">tope del rango 2 veces</span>
+                  </div>
+                  <ListosSubir items={listos} fotos={Object.fromEntries(fotoDe)} />
+                </>
+              )}
+              <Recordatorios items={recordatorios} />
+            </GrupoPanel>
+          )}
+
+          {filasRenovacion.length > 0 && (
+            <GrupoPanel titulo="COBROS" Icono={Wallet} color="var(--color-dorado)">
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="titulo-seccion">Renuevan esta semana</div>
+                <span className="text-atenuado text-[12px] shrink-0">próximos 7 días</span>
+              </div>
+              <RenuevanSemana filas={filasRenovacion} />
+            </GrupoPanel>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Las cifras, cada una con de qué habla */}
+          <div className="grid grid-cols-3 gap-2 mb-5">
+            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
+              <div className="titulo-tarjeta !text-[10px] !mb-1.5">Clientes</div>
+              <div className="num-grande !text-[23px]">{listaClientes.length}</div>
+            </div>
+            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
+              <div className="titulo-tarjeta !text-[10px] !mb-1.5">Entrenos</div>
+              <div className="flex items-baseline gap-1.5 justify-center flex-wrap">
+                <span className="num-grande !text-[23px]">{entrenosEstaSemana}</span>
+                {entrenosSemanaPasada > 0 && (
+                  <span
+                    className="flex items-center gap-0.5 text-[11.5px] font-semibold"
+                    style={{ color: entrenosEstaSemana >= entrenosSemanaPasada ? "var(--color-verde)" : "var(--color-aviso)" }}
+                  >
+                    {entrenosEstaSemana >= entrenosSemanaPasada ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
+                    {entrenosEstaSemana - entrenosSemanaPasada > 0 ? "+" : ""}
+                    {entrenosEstaSemana - entrenosSemanaPasada}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
+              <div className="titulo-tarjeta !text-[10px] !mb-1.5">En riesgo</div>
+              <div className={`num-grande !text-[23px] ${enRiesgo.length > 0 ? "text-peligro" : ""}`}>{enRiesgo.length}</div>
+            </div>
+          </div>
+          <div className="text-atenuado text-[12px] -mt-3 mb-5 px-1 leading-snug">
+            Entrenos de esta semana (la pasada, {entrenosSemanaPasada}) · adherencia media {media}% en 28 días
+          </div>
+
           <GrupoPanel titulo="ENTRENAMIENTO" Icono={Dumbbell}>
-            {mesociclos.length > 0 && (
-              <>
-                <div className="flex items-baseline justify-between">
-                  <div className="titulo-seccion">Terminan mesociclo</div>
-                  <span className="text-atenuado text-[12px]">prepara el siguiente</span>
-                </div>
-                <div className="superficie px-4 mb-6">
-                  {mesociclos.map((m) => (
-                    <Link key={m.clienteId} href={`/clientes/${m.clienteId}?vista=entreno`} className="fila">
-                      <Avatar nombre={m.nombre} tamano={34} foto={fotoDe.get(m.clienteId)} />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-[14.5px] leading-tight break-words">{m.nombre}</div>
-                        <div className="text-texto-2 text-[12.5px] leading-snug break-words">{m.estado}</div>
-                      </div>
-                      <span className="text-acento text-[12.5px] font-semibold shrink-0 flex items-center gap-0.5">
-                        Rutina <ChevronRight size={14} />
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              </>
-            )}
-            {listos.length > 0 && (
-              <>
-                <div className="flex items-baseline justify-between">
-                  <div className="titulo-seccion">Listos para subir</div>
-                  <span className="text-atenuado text-[12px]">tope del rango 2 veces</span>
-                </div>
-                <ListosSubir items={listos} fotos={Object.fromEntries(fotoDe)} />
-              </>
-            )}
             <div className="titulo-seccion">La semana</div>
             <div className="superficie px-4 mb-6">
               {listaClientes.length === 0 ? (
@@ -827,23 +787,14 @@ export default async function PaginaHoy() {
                   <div className="flex items-center gap-2 py-2 border-b border-borde">
                     <span className="flex-1" />
                     {DIAS_SEMANA.map((d, i) => (
-                      <span
-                        key={i}
-                        className="w-5 text-center text-atenuado text-[10.5px] font-bold"
-                      >
+                      <span key={i} className="w-5 text-center text-atenuado text-[10.5px] font-bold">
                         {d}
                       </span>
                     ))}
                   </div>
                   {listaClientes.map((c) => (
-                    <Link
-                      key={c.id}
-                      href={`/clientes/${c.id}`}
-                      className="flex items-center gap-2 py-2"
-                    >
-                      <span className="flex-1 min-w-0 text-[13px] leading-tight break-words">
-                        {c.nombre.split(" ")[0]}
-                      </span>
+                    <Link key={c.id} href={`/clientes/${c.id}`} className="flex items-center gap-2 py-2">
+                      <span className="flex-1 min-w-0 text-[13px] leading-tight break-words">{c.nombre.split(" ")[0]}</span>
                       {(semanaPorCliente.get(c.id) ?? []).map((hecho, i) => (
                         <span
                           key={i}
@@ -857,9 +808,6 @@ export default async function PaginaHoy() {
                       ))}
                     </Link>
                   ))}
-                  <Link href="/clientes" className="fila text-acento text-[13px] !border-b-0">
-                    Ver todos →
-                  </Link>
                 </>
               )}
             </div>
@@ -870,7 +818,7 @@ export default async function PaginaHoy() {
                   {recordsSemana.slice(0, 5).map((rec, i) => (
                     <Link key={i} href={`/clientes/${rec.cliente_id}?vista=progreso`} className="fila">
                       <Trophy size={15} className="text-dorado shrink-0" />
-                      <span className="flex-1 min-w-0 text-[13px] leading-snug">
+                      <span className="flex-1 min-w-0 text-[13px] leading-snug break-words">
                         <b>{rec.nombre.split(" ")[0]}</b>
                         <span className="text-texto-2"> · {rec.ejercicio}</span>
                       </span>
@@ -886,66 +834,53 @@ export default async function PaginaHoy() {
           </GrupoPanel>
 
           <GrupoPanel titulo="NEGOCIO" Icono={Wallet} color="var(--color-dorado)">
-            {/* Siempre visible: también es la puerta a las estadísticas */}
-            <section className="tarjeta tarjeta-dorado !p-4 !mb-5">
-                <div className="flex items-center gap-3">
-                  <IconoTarjeta Icono={Wallet} color="var(--color-dorado)" tamano={38} />
-                  <div className="flex-1 min-w-0">
-                    <div className="titulo-tarjeta !mb-0.5">{nombreMes.toUpperCase()}</div>
-                    <div className="flex items-baseline gap-2 flex-wrap">
-                      <span className="num-grande !text-[26px]" style={{ color: "var(--color-dorado)" }}>
-                        {euros(cobradoMes)}
-                      </span>
-                      <span className="text-atenuado text-[12.5px]">cobrados</span>
-                    </div>
+            <section className="tarjeta tarjeta-dorado !p-4">
+              <div className="flex items-center gap-3">
+                <IconoTarjeta Icono={Wallet} color="var(--color-dorado)" tamano={38} />
+                <div className="flex-1 min-w-0">
+                  <div className="titulo-tarjeta !mb-0.5">{nombreMes.toUpperCase()}</div>
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <span className="num-grande !text-[26px]" style={{ color: "var(--color-dorado)" }}>
+                      {euros(cobradoMes)}
+                    </span>
+                    <span className="text-atenuado text-[12.5px]">cobrados</span>
                   </div>
                 </div>
-                <div className="flex justify-between gap-3 flex-wrap text-[12.5px] mt-3 pt-3 border-t border-borde">
-                  <span className="text-atenuado">
-                    {sinCobrar.length === 0 ? (
-                      "Nada pendiente esta semana"
-                    ) : (
-                      <>
-                        Pendiente{" "}
-                        {pendienteImporte > 0 && <b className="text-aviso">{euros(pendienteImporte)} </b>}·{" "}
-                        {sinCobrar.length} {sinCobrar.length === 1 ? "cliente" : "clientes"}
-                      </>
-                    )}
-                  </span>
-                  <span className="text-atenuado first-letter:uppercase">
-                    {mesAnteriorFecha.toLocaleDateString("es-ES", { month: "long" })}: {euros(cobradoAnterior)}
-                  </span>
-                </div>
-                <Link href="/estadisticas" className="text-acento text-[13px] font-semibold inline-flex items-center gap-1 mt-2.5">
-                  Ver estadísticas del negocio <ChevronRight size={14} />
-                </Link>
-              </section>
-            {filasRenovacion.length > 0 && (
-              <>
-                <div className="flex items-baseline justify-between">
-                  <div className="titulo-seccion">Renuevan esta semana</div>
-                  <span className="text-atenuado text-[12px]">próximos 7 días</span>
-                </div>
-                <RenuevanSemana filas={filasRenovacion} />
-              </>
-            )}
+              </div>
+              <div className="flex justify-between gap-3 flex-wrap text-[12.5px] mt-3 pt-3 border-t border-borde">
+                <span className="text-atenuado">
+                  {sinCobrar.length === 0 ? (
+                    "Nada pendiente esta semana"
+                  ) : (
+                    <>
+                      Pendiente {pendienteImporte > 0 && <b className="text-aviso">{euros(pendienteImporte)} </b>}·{" "}
+                      {sinCobrar.length} {sinCobrar.length === 1 ? "cliente" : "clientes"}
+                    </>
+                  )}
+                </span>
+                <span className="text-atenuado first-letter:uppercase">
+                  {mesAnteriorFecha.toLocaleDateString("es-ES", { month: "long" })}: {euros(cobradoAnterior)}
+                </span>
+              </div>
+              <Link href="/estadisticas" className="text-acento text-[13px] font-semibold inline-flex items-center gap-1 mt-2.5">
+                Ver estadísticas del negocio <ChevronRight size={14} />
+              </Link>
+            </section>
           </GrupoPanel>
 
           {compartidosSemana > 0 && (
             <GrupoPanel titulo="COMUNIDAD" Icono={Flame} color="var(--color-naranja)">
-            {compartidosSemana > 0 && (
-              <Link href="/muro" className="fila anim-pulsable !py-3 mb-6">
+              <Link href="/muro" className="fila anim-pulsable !py-3">
                 <Users size={17} className="text-acento shrink-0" />
                 <div className="flex-1 min-w-0 text-[13.5px] text-texto-2">
                   {compartidosSemana} {compartidosSemana === 1 ? "entreno compartido" : "entrenos compartidos"} en la comunidad esta semana
                 </div>
                 <ChevronRight size={16} className="text-atenuado shrink-0" />
               </Link>
-            )}
             </GrupoPanel>
           )}
-        </div>
-      </div>
+        </>
+      )}
     </>
   );
 }

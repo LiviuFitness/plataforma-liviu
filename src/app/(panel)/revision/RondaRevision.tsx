@@ -1,19 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, MessageCircle, UserRound, AlertCircle } from "lucide-react";
-import { crearClienteNavegador } from "@/lib/supabase/cliente";
+import { ArrowRight, Camera, Check, ClipboardList, Scale } from "lucide-react";
 import { Avatar } from "@/componentes/ui";
 import type { Sugerencia } from "@/lib/revision";
 import type { RevisionIA } from "@/lib/iaTipos";
-import { avisarCambio, avisarMensaje } from "@/lib/avisos";
-import { aplicarAjuste, proponerAjuste } from "@/lib/ajusteDieta";
 import type { ComidaEstructurada } from "@/lib/dietas";
 import type { Dieta } from "@/lib/tipos";
-import VistaAjuste from "./VistaAjuste";
-import RevisionConIA from "./RevisionConIA";
+import type { ListoParaSubir } from "@/lib/listosSubir";
+import { diasHasta, fechaRevision } from "@/lib/revisionCliente";
+import RevisionCliente from "./RevisionCliente";
 
 export interface FichaRonda {
   id: string;
@@ -23,12 +20,17 @@ export interface FichaRonda {
   /** Media de la última semana cerrada y su variación. */
   pesoMedio: number | null;
   variacionPct: number | null;
+  /** Las últimas semanas cerradas con peso, de la más antigua a la última */
+  semanas: { inicio: string; media: number; variacionPct: number | null }[];
   ritmo: number;
   entrenos: number;
   objetivoEntrenos: number;
   sensacion: number | null;
   cuestionario: { pregunta: string; respuesta: string }[];
   foto: { url: string; fecha: string } | null;
+  /** Lo que ya ha mandado de la semana que se revisa */
+  tienePeso: boolean;
+  tieneFoto: boolean;
   dieta: { id: string; kcal: number } | null;
   /** % de comidas marcadas en 7 días (null: no usa el check) */
   dietaPct: number | null;
@@ -40,390 +42,384 @@ export interface FichaRonda {
     entreno: { dieta: Dieta; comidas: ComidaEstructurada[] } | null;
     descanso: { dieta: Dieta; comidas: ComidaEstructurada[] } | null;
   };
+  /** Su día de revisión y cada cuánto toca */
+  proximaRevision: string | null;
+  cadaSemanas: number;
+  /** Ejercicios en los que ya domina el rango */
+  listos: ListoParaSubir[];
+  /** Por dónde va de su mesociclo */
+  semanaRutina: number | null;
+  totalSemanas: number;
+  /** Revisión ya cerrada esta semana */
+  hecha: { delta: number; subidas: number; nota: string | null } | null;
 }
 
-const CARAS = ["", "😖", "😕", "😐", "🙂", "🔥"];
-const OPCIONES = [-200, -150, -100, 0, 100, 150, 200];
-const coma = (n: number, d = 1) => n.toFixed(d).replace(".", ",");
+export interface EstadoIA {
+  cargando: boolean;
+  datos?: RevisionIA;
+  error?: string;
+}
 
-function claveSemana(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return `ronda-revisados:${d.toLocaleDateString("sv-SE")}`;
+type Filtro = "pendientes" | "hechas" | "todas";
+
+const coma = (n: number, d = 1) => n.toFixed(d).replace(".", ",");
+const signo = (n: number) => (n > 0 ? "+" : "−");
+const OTRA_SEMANA = 99;
+
+/** Pastilla de color: el ajuste sugerido, de un vistazo */
+export function Pildora({ children, color }: { children: React.ReactNode; color: string }) {
+  return (
+    <span
+      className="text-[11.5px] font-bold rounded-full px-2 py-0.5 shrink-0 tabular-nums"
+      style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Qué propone la cuenta para este cliente, en dos palabras */
+function ajusteDe(f: FichaRonda): { texto: string; color: string } {
+  if (!f.dieta) return { texto: "Sin dieta", color: "var(--color-atenuado)" };
+  if (f.sugerencia) {
+    return {
+      texto: `${signo(f.sugerencia.deltaKcal)}${Math.abs(f.sugerencia.deltaKcal)} kcal`,
+      color: f.sugerencia.deltaKcal < 0 ? "var(--color-aviso)" : "var(--color-acento)",
+    };
+  }
+  if (f.variacionPct === null) return { texto: "Faltan datos", color: "var(--color-atenuado)" };
+  return { texto: "Al ritmo", color: "var(--color-verde)" };
+}
+
+function resumenHecha(f: FichaRonda): string {
+  const delta = f.hecha?.delta ?? f.ajustadoEstaSemana ?? 0;
+  const subidas = f.hecha?.subidas ?? 0;
+  const partes = [
+    delta !== 0 ? `${signo(delta)}${Math.abs(delta)} kcal` : null,
+    subidas > 0 ? `${subidas} ${subidas === 1 ? "subida" : "subidas"}` : null,
+  ].filter(Boolean);
+  return partes.length ? partes.join(" · ") : "Sin cambios";
 }
 
 /**
- * La revisión de los lunes, cliente a cliente: sus números de la semana,
- * lo que contestó y el ajuste de kcal a un toque. "Aplicar y siguiente"
- * cambia la dieta y deja constancia al cliente (como el ajuste de la
- * ficha); "Sin cambios" solo pasa al siguiente.
+ * Revisiones: el tablero de la semana (quién toca, con qué datos y qué
+ * ajuste sale) y, al abrir a alguien, su revisión completa. Al cerrarla
+ * pasa sola al siguiente pendiente.
  */
-export default function RondaRevision({ fichas }: { fichas: FichaRonda[] }) {
+export default function RondaRevision({
+  fichas,
+  hoy,
+  lunes,
+}: {
+  fichas: FichaRonda[];
+  /** Hoy en Madrid y el lunes de esta semana (AAAA-MM-DD) */
+  hoy: string;
+  lunes: string;
+}) {
   const router = useRouter();
-  const [i, setI] = useState(0);
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const [filtro, setFiltro] = useState<Filtro>("pendientes");
   const [revisados, setRevisados] = useState<Set<string>>(new Set());
-  const [elegido, setElegido] = useState<Record<string, number>>({});
-  const [aplicando, setAplicando] = useState(false);
-  const [error, setError] = useState("");
-  /* La revisión que prepara la IA, por cliente: se pide al abrir cada uno */
-  const [ia, setIa] = useState<Record<string, { cargando: boolean; datos?: RevisionIA; error?: string }>>({});
-  const [mensajeIA, setMensajeIA] = useState<Record<string, string>>({});
-  const [enviarIA, setEnviarIA] = useState<Record<string, boolean>>({});
-  const [mensajeEnviado, setMensajeEnviado] = useState<Set<string>>(new Set());
+  /* Lo que prepara la IA, por cliente: se guarda aquí para no pedirlo
+   * dos veces al ir y volver */
+  const [ia, setIa] = useState<Record<string, EstadoIA>>({});
+  const [mensajes, setMensajes] = useState<Record<string, string>>({});
 
-  /* Lo marcado como "sin cambios" se recuerda en este móvil toda la semana */
+  const clave = `ronda-revisados:${lunes}`;
+  /* Respaldo en este móvil, por si la tabla de revisiones hechas aún no
+   * está creada en Supabase */
   useEffect(() => {
     try {
-      const guardado = JSON.parse(localStorage.getItem(claveSemana()) ?? "[]") as string[];
-      setRevisados(new Set(guardado));
+      setRevisados(new Set(JSON.parse(localStorage.getItem(clave) ?? "[]") as string[]));
     } catch {
       /* sin almacenamiento */
     }
-  }, []);
+  }, [clave]);
 
-  function marcar(id: string) {
-    const nuevo = new Set(revisados).add(id);
-    setRevisados(nuevo);
-    try {
-      localStorage.setItem(claveSemana(), JSON.stringify([...nuevo]));
-    } catch {
-      /* sin almacenamiento */
-    }
+  const hastaDomingo = 6 - diasHasta(hoy, lunes);
+  const esHecha = (f: FichaRonda) => f.hecha !== null || f.ajustadoEstaSemana !== null || revisados.has(f.id);
+
+  /** En qué grupo del tablero va: atrasadas, hoy, su día, sin día u otra semana */
+  function grupoDe(f: FichaRonda): { orden: number; titulo: string } {
+    if (!f.proximaRevision) return { orden: 50, titulo: "Sin día fijado" };
+    const dias = diasHasta(f.proximaRevision, hoy);
+    if (dias > hastaDomingo) return { orden: OTRA_SEMANA, titulo: "Otra semana" };
+    if (dias < 0) return { orden: -1, titulo: "Atrasadas" };
+    const dia = fechaRevision(f.proximaRevision).split(" ")[0].replace(",", "");
+    const titulo = dia[0].toUpperCase() + dia.slice(1);
+    return { orden: dias, titulo: dias === 0 ? `Hoy · ${dia}` : titulo };
   }
 
-  if (fichas.length === 0) {
-    return (
-      <>
-        <Link href="/hoy" className="text-atenuado text-[13.5px] inline-flex items-center gap-1 mb-2">
-          <ArrowLeft size={14} /> Hoy
-        </Link>
-        <div className="tarjeta text-atenuado text-[13.5px]">No hay clientes activos que revisar.</div>
-      </>
-    );
-  }
+  const ordenadas = fichas
+    .map((f) => ({ f, g: grupoDe(f) }))
+    .sort((a, b) => a.g.orden - b.g.orden || a.f.nombre.localeCompare(b.f.nombre));
+  const pendientes = ordenadas.filter((x) => !esHecha(x.f) && x.g.orden < OTRA_SEMANA);
+  const hechas = ordenadas.filter((x) => esHecha(x.f));
+  const otras = ordenadas.filter((x) => !esHecha(x.f) && x.g.orden === OTRA_SEMANA);
+  const total = pendientes.length + hechas.length;
 
-  const fin = i >= fichas.length;
-  const f = fichas[Math.min(i, fichas.length - 1)];
-  const hechos = fichas.filter((x) => x.ajustadoEstaSemana !== null || revisados.has(x.id)).length;
-  const delta = elegido[f.id] ?? ia[f.id]?.datos?.delta_kcal ?? f.sugerencia?.deltaKcal ?? 0;
-  /* Los gramos que cambian con ese ajuste, en sus dos dietas */
-  const propuestas =
-    delta !== 0 && f.ajustadoEstaSemana === null
-      ? [f.planes.entreno, f.planes.descanso].filter((x) => x !== null).map((x) => proponerAjuste(x, delta))
-      : [];
-  const conMensaje = !!mensajeIA[f.id]?.trim() && enviarIA[f.id] !== false && !mensajeEnviado.has(f.id);
-
-  async function pedirRevisionIA(rehacer = false) {
-    const ficha = f;
-    setIa((prev) => ({ ...prev, [ficha.id]: { cargando: true } }));
+  async function pedirIA(f: FichaRonda, rehacer = false): Promise<number | null> {
+    setIa((prev) => ({ ...prev, [f.id]: { cargando: true, datos: prev[f.id]?.datos } }));
     try {
       const r = await fetch("/api/ia/revision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          clienteId: ficha.id,
+          clienteId: f.id,
           rehacer,
           datos: {
-            pesoMedio: ficha.pesoMedio,
-            variacionPct: ficha.variacionPct,
-            ritmo: ficha.ritmo,
-            entrenos: ficha.entrenos,
-            objetivoEntrenos: ficha.objetivoEntrenos,
-            sensacion: ficha.sensacion,
-            cuestionario: ficha.cuestionario,
-            kcal: ficha.dieta?.kcal ?? null,
-            dietaPct: ficha.dietaPct,
-            sugerencia: ficha.sugerencia,
+            pesoMedio: f.pesoMedio,
+            variacionPct: f.variacionPct,
+            ritmo: f.ritmo,
+            entrenos: f.entrenos,
+            objetivoEntrenos: f.objetivoEntrenos,
+            sensacion: f.sensacion,
+            cuestionario: f.cuestionario,
+            kcal: f.dieta?.kcal ?? null,
+            dietaPct: f.dietaPct,
+            sugerencia: f.sugerencia,
           },
         }),
       });
       const d = (await r.json()) as RevisionIA & { error?: string };
       if (!r.ok) throw new Error(d.error);
-      setIa((prev) => ({ ...prev, [ficha.id]: { cargando: false, datos: d } }));
-      setMensajeIA((prev) => ({ ...prev, [ficha.id]: d.mensaje }));
-      if (rehacer) setElegido((prev) => ({ ...prev, [ficha.id]: d.delta_kcal }));
+      setIa((prev) => ({ ...prev, [f.id]: { cargando: false, datos: d } }));
+      setMensajes((prev) => ({ ...prev, [f.id]: d.mensaje }));
+      return d.delta_kcal;
     } catch (e) {
       setIa((prev) => ({
         ...prev,
-        [ficha.id]: { cargando: false, error: e instanceof Error && e.message ? e.message : "No se ha podido preparar." },
+        [f.id]: { cargando: false, error: e instanceof Error && e.message ? e.message : "No se ha podido preparar." },
       }));
+      return null;
     }
   }
 
-  /** El mensaje de la IA a su chat (si está marcado para enviar) */
-  async function enviarMensajeIA(): Promise<boolean> {
-    if (!conMensaje) return true;
-    const supabase = crearClienteNavegador();
-    const { error } = await supabase
-      .from("mensajes")
-      .insert({ cliente_id: f.id, remitente: "entrenador", texto: mensajeIA[f.id].trim() });
-    if (error) return false;
-    setMensajeEnviado((prev) => new Set(prev).add(f.id));
-    avisarMensaje([f.id]);
-    return true;
+  /** El siguiente pendiente después de este (dando la vuelta si hace falta) */
+  function siguienteDe(id: string, cerrada: boolean): string | null {
+    const lista = ordenadas.filter((x) => x.g.orden < OTRA_SEMANA).map((x) => x.f);
+    const i = lista.findIndex((x) => x.id === id);
+    const resto = [...lista.slice(i + 1), ...lista.slice(0, Math.max(i, 0))];
+    return resto.find((x) => !esHecha(x) && !(cerrada && x.id === id))?.id ?? null;
   }
 
-  async function aplicarYSeguir() {
-    if (!f.dieta) return;
-    if (delta === 0) {
-      await sinCambios();
-      return;
+  function cerrar(id: string) {
+    const nuevo = new Set(revisados).add(id);
+    setRevisados(nuevo);
+    try {
+      localStorage.setItem(clave, JSON.stringify([...nuevo]));
+    } catch {
+      /* sin almacenamiento */
     }
-    setAplicando(true);
-    setError("");
-    const ok = await aplicarAjuste(crearClienteNavegador(), {
-      clienteId: f.id,
-      dietaEntreno: f.dieta,
-      propuestas,
-      delta,
-      motivo: f.sugerencia?.texto ?? "Revisión semanal",
-    });
-    if (ok) avisarCambio(f.id, "dieta");
-    if (!ok) {
-      setAplicando(false);
-      setError("No se pudo aplicar del todo. Revisa su dieta y vuelve a intentarlo.");
-      router.refresh();
-      return;
-    }
-    const enviado = await enviarMensajeIA();
-    setAplicando(false);
-    if (!enviado) {
-      setError("Ajuste aplicado, pero el mensaje no se pudo enviar. Inténtalo otra vez.");
-      router.refresh();
-      return;
-    }
-    marcar(f.id);
-    setI(i + 1);
+    setAbierto(siguienteDe(id, true));
+    window.scrollTo({ top: 0 });
     router.refresh();
   }
 
-  async function sinCambios() {
-    if (conMensaje) {
-      setAplicando(true);
-      setError("");
-      const enviado = await enviarMensajeIA();
-      setAplicando(false);
-      if (!enviado) {
-        setError("No se pudo enviar el mensaje. Inténtalo de nuevo.");
-        return;
-      }
-    }
-    marcar(f.id);
-    setI(i + 1);
-  }
-
-  if (fin) {
+  const actual = abierto ? fichas.find((f) => f.id === abierto) : null;
+  if (actual) {
+    const lista = ordenadas.filter((x) => x.g.orden < OTRA_SEMANA || x.f.id === actual.id).map((x) => x.f);
     return (
-      <div className="text-center pt-10">
-        <div className="w-14 h-14 rounded-full bg-acento/15 text-acento grid place-items-center mx-auto mb-3">
-          <Check size={28} strokeWidth={3} />
-        </div>
-        <h1 className="h1 mb-1">Ronda terminada</h1>
-        <div className="text-texto-2 text-[14px] mb-6">
-          {hechos} de {fichas.length} clientes revisados esta semana.
-        </div>
-        <Link href="/hoy" className="cta block">
-          Volver a Hoy
-        </Link>
-        <button className="ghost w-full mt-2" onClick={() => setI(0)}>
-          Empezar otra vez
-        </button>
-      </div>
+      <RevisionCliente
+        key={actual.id}
+        f={actual}
+        hoy={hoy}
+        lunes={lunes}
+        hastaDomingo={hastaDomingo}
+        posicion={lista.findIndex((x) => x.id === actual.id) + 1}
+        total={lista.length}
+        yaHecha={esHecha(actual)}
+        ia={ia[actual.id]}
+        mensaje={mensajes[actual.id] ?? ""}
+        onMensaje={(t) => setMensajes((prev) => ({ ...prev, [actual.id]: t }))}
+        pedirIA={(rehacer) => pedirIA(actual, rehacer)}
+        onVolver={() => {
+          setAbierto(null);
+          window.scrollTo({ top: 0 });
+        }}
+        onCerrada={() => cerrar(actual.id)}
+        onLuego={() => {
+          setAbierto(siguienteDe(actual.id, false));
+          window.scrollTo({ top: 0 });
+        }}
+      />
     );
   }
 
-  const variacionTexto =
-    f.variacionPct === null ? "sin semana anterior" : `${f.variacionPct > 0 ? "+" : "−"}${coma(Math.abs(f.variacionPct), 2)} %`;
-  const faltanEntrenos = f.objetivoEntrenos > 0 ? f.objetivoEntrenos - f.entrenos : 0;
-  const yaAjustado = f.ajustadoEstaSemana !== null;
-  const revisado = yaAjustado || revisados.has(f.id);
+  const visibles =
+    filtro === "pendientes" ? pendientes : filtro === "hechas" ? [] : [...pendientes, ...otras];
+  const titulos = [...new Set(visibles.map((x) => x.g.titulo))];
+  const finSemana = new Date(`${lunes}T12:00:00Z`);
+  finSemana.setUTCDate(finSemana.getUTCDate() + 6);
+  const dia = (d: Date) => d.toLocaleDateString("es-ES", { day: "numeric", month: "long", timeZone: "UTC" });
+  const inicio = new Date(`${lunes}T12:00:00Z`);
+  const rango =
+    inicio.getUTCMonth() === finSemana.getUTCMonth()
+      ? `${inicio.getUTCDate()} al ${dia(finSemana)}`
+      : `${dia(inicio)} al ${dia(finSemana)}`;
 
   return (
     <>
-      <div className="flex items-center justify-between mb-1.5">
-        <Link href="/hoy" className="text-atenuado text-[13.5px] inline-flex items-center gap-1">
-          <ArrowLeft size={14} /> Salir
-        </Link>
-        <span className="text-atenuado text-[13px] tabular-nums">
-          {i + 1} de {fichas.length}
-        </span>
-      </div>
-      <div className="barra-capsula !h-1 mb-4">
-        <div className="barra-capsula-relleno" style={{ width: `${((i + 1) / fichas.length) * 100}%` }} />
-      </div>
+      <h1 className="h1 !mb-0.5">Revisiones</h1>
+      <div className="text-atenuado text-[13.5px] mb-4">Semana del {rango}</div>
 
-      <div className="flex items-center gap-3 mb-4">
-        <Avatar nombre={f.nombre} tamano={44} foto={f.avatar} />
-        <div className="min-w-0 flex-1">
-          <div className="font-bold text-[20px] leading-tight break-words">{f.nombre}</div>
-          <div className="text-atenuado text-[12.5px] break-words">
-            {f.objetivo ?? "Sin objetivo"}
-            {f.dieta ? ` · ${f.dieta.kcal.toLocaleString("es-ES")} kcal` : " · sin dieta"}
-            {f.dietaPct !== null && (
-              <span className={f.dietaPct >= 80 ? "text-verde" : f.dietaPct >= 50 ? "text-aviso" : "text-peligro"}>
-                {" "}
-                · cumple {f.dietaPct} %
+      {fichas.length === 0 ? (
+        <div className="tarjeta text-atenuado text-[13.5px]">No hay clientes activos que revisar.</div>
+      ) : (
+        <>
+          <div className="tarjeta tarjeta-verde !p-4">
+            <div className="flex items-baseline gap-2 mb-2 flex-wrap">
+              <span className="num-grande !text-[30px]">{hechas.length}</span>
+              <span className="text-texto-2 text-[13.5px]">
+                de {total} hechas{pendientes.length > 0 ? ` · quedan ${pendientes.length}` : ""}
               </span>
-            )}
-          </div>
-        </div>
-        {revisado && (
-          <span className="text-acento text-[12px] font-semibold flex items-center gap-1 shrink-0">
-            <Check size={13} strokeWidth={3} /> Revisado
-          </span>
-        )}
-      </div>
-
-      <div className="grid grid-cols-3 gap-2 mb-3">
-        <div className="tarjeta !mb-0 !p-3 min-w-0">
-          <div className="font-bold text-[17px] leading-tight">{f.pesoMedio !== null ? `${coma(f.pesoMedio)} kg` : "Sin peso"}</div>
-          <div className="text-atenuado text-[11px]">media semana</div>
-          <div className="text-turquesa text-[11.5px] font-semibold">{f.pesoMedio !== null ? variacionTexto : "sin pesarse"}</div>
-        </div>
-        <div className="tarjeta !mb-0 !p-3 min-w-0">
-          <div className="font-bold text-[17px] leading-tight">
-            {f.objetivoEntrenos > 0 ? `${f.entrenos}/${f.objetivoEntrenos}` : f.entrenos}
-          </div>
-          <div className="text-atenuado text-[11px]">entrenos</div>
-          <div className={`text-[11.5px] font-semibold ${faltanEntrenos > 0 ? "text-aviso" : "text-acento"}`}>
-            {f.objetivoEntrenos === 0 ? "sin rutina" : faltanEntrenos > 0 ? `${faltanEntrenos} menos` : "cumplida"}
-          </div>
-        </div>
-        <div className="tarjeta !mb-0 !p-3 min-w-0">
-          <div className="font-bold text-[17px] leading-tight">
-            {f.sensacion !== null ? `${CARAS[Math.round(f.sensacion)]} ${coma(f.sensacion)}` : "Sin datos"}
-          </div>
-          <div className="text-atenuado text-[11px]">sensación</div>
-        </div>
-      </div>
-
-      <RevisionConIA
-        key={f.id}
-        estado={ia[f.id]}
-        revisado={revisado}
-        mensaje={mensajeIA[f.id] ?? ""}
-        onMensaje={(t) => setMensajeIA({ ...mensajeIA, [f.id]: t })}
-        enviar={enviarIA[f.id] !== false}
-        onEnviar={(v) => setEnviarIA({ ...enviarIA, [f.id]: v })}
-        enviado={mensajeEnviado.has(f.id)}
-        pedir={pedirRevisionIA}
-      />
-
-      {(f.cuestionario.length > 0 || f.foto) && (
-        <section className="tarjeta !p-3.5">
-          <div className="flex gap-3">
-            <div className="flex-1 min-w-0">
-              <div className="titulo-tarjeta">SU CUESTIONARIO</div>
-              {f.cuestionario.length === 0 ? (
-                <div className="text-atenuado text-[13px]">No lo ha contestado.</div>
-              ) : (
-                f.cuestionario.map((q) => (
-                  <div key={q.pregunta} className="mb-2 last:mb-0">
-                    <div className="text-[12px] text-atenuado break-words">{q.pregunta}</div>
-                    <div className="text-[13.5px] break-words">{q.respuesta}</div>
-                  </div>
-                ))
-              )}
             </div>
-            {f.foto && (
-              // eslint-disable-next-line @next/next/no-img-element -- URL firmada que caduca
-              <img
-                src={f.foto.url}
-                alt={`Última foto de ${f.nombre}`}
-                className="w-[76px] h-[100px] object-cover rounded-[10px] border border-borde shrink-0"
+            <div className="barra-capsula !h-1.5 mb-3.5">
+              <div
+                className="barra-capsula-relleno"
+                style={{ width: `${total ? (hechas.length / total) * 100 : 0}%`, background: "var(--color-verde)" }}
               />
+            </div>
+            {pendientes.length > 0 ? (
+              <button
+                className="cta !mb-0 flex items-center justify-center gap-2"
+                style={{ background: "var(--color-verde)" }}
+                onClick={() => setAbierto(pendientes[0].f.id)}
+              >
+                Empezar ronda · {pendientes.length} {pendientes.length === 1 ? "pendiente" : "pendientes"} <ArrowRight size={16} />
+              </button>
+            ) : (
+              <div className="text-verde text-[13.5px] font-semibold flex items-center gap-1.5">
+                <Check size={15} strokeWidth={3} /> Todo revisado esta semana
+              </div>
             )}
           </div>
-        </section>
-      )}
 
-      {f.dieta ? (
-        <section className="tarjeta tarjeta-acento !p-3.5">
-          <div className="titulo-tarjeta">AJUSTE DE LA DIETA</div>
-          {yaAjustado ? (
-            <div className="text-[13px] text-texto-2">
-              Ya ajustada esta semana ({f.ajustadoEstaSemana! > 0 ? "+" : ""}
-              {f.ajustadoEstaSemana} kcal).
+          <div className="flex gap-1.5 mb-3 flex-wrap">
+            {(
+              [
+                ["pendientes", `Pendientes · ${pendientes.length}`],
+                ["hechas", `Hechas · ${hechas.length}`],
+                ["todas", "Todas"],
+              ] as [Filtro, string][]
+            ).map(([v, t]) => (
+              <button key={v} className={`chip ${filtro === v ? "chip-activo" : ""}`} onClick={() => setFiltro(v)}>
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {filtro !== "hechas" && visibles.length > 0 && (
+            <div className="flex items-center justify-between gap-2 text-[11.5px] text-atenuado mb-4 px-1 flex-wrap">
+              <span className="inline-flex items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <Scale size={13} /> Peso
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <ClipboardList size={13} /> Test
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Camera size={13} /> Foto
+                </span>
+              </span>
+              <span>Media semanal</span>
             </div>
-          ) : (
-            <>
-              <div className="text-[13px] text-texto-2 mb-2.5 leading-snug">
-                {f.sugerencia ? (
-                  <>
-                    Sugerido: <b className="text-white">{f.sugerencia.deltaKcal > 0 ? "+" : "−"}{Math.abs(f.sugerencia.deltaKcal)} kcal</b>{" "}
-                    (va a {variacionTexto}/sem, objetivo {f.ritmo > 0 ? "+" : ""}{coma(f.ritmo, 2)} %)
-                  </>
-                ) : f.variacionPct === null ? (
-                  "Sin dos semanas de peso no hay con qué comparar."
-                ) : (
-                  "Va al ritmo previsto: nada que cambiar."
-                )}
+          )}
+
+          {titulos.map((t) => (
+            <div key={t}>
+              <div className="titulo-seccion">{t}</div>
+              <div className="superficie px-4 mb-5">
+                {visibles
+                  .filter((x) => x.g.titulo === t)
+                  .map(({ f, g }) => (
+                    <FilaRevision key={f.id} f={f} otraSemana={g.orden === OTRA_SEMANA} onAbrir={() => setAbierto(f.id)} />
+                  ))}
               </div>
-              <div className="flex gap-1.5 flex-wrap">
-                {OPCIONES.map((o) => (
-                  <button
-                    key={o}
-                    className={`chip ${delta === o ? "chip-activo" : ""}`}
-                    onClick={() => setElegido({ ...elegido, [f.id]: o })}
-                  >
-                    {o === 0 ? "Sin cambio" : `${o > 0 ? "+" : "−"}${Math.abs(o)}`}
+            </div>
+          ))}
+
+          {filtro === "pendientes" && pendientes.length === 0 && (
+            <div className="tarjeta text-atenuado text-[13.5px]">Nada pendiente esta semana.</div>
+          )}
+
+          {filtro !== "pendientes" && hechas.length > 0 && (
+            <>
+              <div className="titulo-seccion">Hechas</div>
+              <div className="superficie px-4 mb-5">
+                {hechas.map(({ f }) => (
+                  <button key={f.id} className="fila w-full text-left cursor-pointer" onClick={() => setAbierto(f.id)}>
+                    <Avatar nombre={f.nombre} tamano={34} foto={f.avatar} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-bold text-[14.5px] leading-tight break-words">{f.nombre}</span>
+                      <span className="block text-texto-2 text-[12.5px] leading-snug break-words">{resumenHecha(f)}</span>
+                    </span>
+                    <Check size={17} strokeWidth={3} className="text-verde shrink-0" />
                   </button>
                 ))}
               </div>
-              <VistaAjuste key={`${f.id}:${delta}`} propuestas={propuestas} />
-              {delta !== 0 && (
-                <Link
-                  href={`/clientes/${f.id}?vista=dieta`}
-                  className="text-acento text-[12.5px] font-semibold inline-flex items-center gap-1 mt-2"
-                >
-                  Prefiero ajustarla a mano <ArrowRight size={13} />
-                </Link>
-              )}
             </>
           )}
-        </section>
-      ) : null}
-
-      {error && <div className="text-peligro text-[13px] mb-2 flex items-start gap-1.5"><AlertCircle size={14} className="shrink-0 mt-[3px]" /><span className="min-w-0">{error}</span></div>}
-
-      {f.dieta && !yaAjustado && delta !== 0 ? (
-        <button className="cta flex items-center justify-center gap-2" onClick={aplicarYSeguir} disabled={aplicando}>
-          {aplicando ? (
-            "Aplicando…"
-          ) : (
-            <>
-              Aplicar {delta > 0 ? "+" : "−"}
-              {Math.abs(delta)}
-              {conMensaje ? " y enviar mensaje" : " y siguiente"} <ArrowRight size={16} />
-            </>
+          {filtro === "hechas" && hechas.length === 0 && (
+            <div className="tarjeta text-atenuado text-[13.5px]">Aún no has cerrado ninguna esta semana.</div>
           )}
-        </button>
-      ) : (
-        <button className="cta flex items-center justify-center gap-2" onClick={sinCambios} disabled={aplicando}>
-          {aplicando
-            ? "Enviando…"
-            : conMensaje
-              ? yaAjustado
-                ? "Enviar mensaje · siguiente"
-                : "Sin cambios · enviar mensaje"
-              : yaAjustado
-                ? "Siguiente"
-                : "Sin cambios · siguiente"}{" "}
-          <ArrowRight size={16} />
-        </button>
+        </>
       )}
-
-      <div className="flex gap-2">
-        <button className="tab !text-[13px] flex items-center justify-center gap-1" onClick={() => setI(Math.max(0, i - 1))} disabled={i === 0}>
-          <ChevronLeft size={14} /> Anterior
-        </button>
-        <Link href={`/clientes/${f.id}?vista=chat`} className="tab !text-[13px] flex items-center justify-center gap-1.5">
-          <MessageCircle size={14} /> Escribirle
-        </Link>
-        <Link href={`/clientes/${f.id}`} className="tab !text-[13px] flex items-center justify-center gap-1.5">
-          <UserRound size={14} /> Ficha
-        </Link>
-      </div>
     </>
+  );
+}
+
+/** Un cliente en el tablero: qué ajuste sale, qué ha mandado y su media de peso */
+function FilaRevision({ f, otraSemana, onAbrir }: { f: FichaRonda; otraSemana: boolean; onAbrir: () => void }) {
+  const ajuste = ajusteDe(f);
+  const datos: [typeof Scale, boolean, string][] = [
+    [Scale, f.tienePeso, "peso"],
+    [ClipboardList, f.cuestionario.length > 0, "cuestionario"],
+    [Camera, f.tieneFoto, "foto"],
+  ];
+  return (
+    <button className="fila w-full text-left cursor-pointer" onClick={onAbrir}>
+      <Avatar nombre={f.nombre} tamano={38} foto={f.avatar} />
+      <span className="flex-1 min-w-0">
+        <span className="block font-bold text-[14.5px] leading-tight break-words mb-1.5">{f.nombre}</span>
+        <span className="flex items-center gap-2 flex-wrap">
+          <Pildora color={ajuste.color}>{ajuste.texto}</Pildora>
+          <span className="inline-flex items-center gap-1.5">
+            {datos.map(([Icono, ok, nombre]) => (
+              <Icono
+                key={nombre}
+                size={14}
+                strokeWidth={2.2}
+                aria-label={`${ok ? "Con" : "Sin"} ${nombre}`}
+                style={{ color: ok ? "var(--color-verde)" : "var(--color-borde-2)" }}
+              />
+            ))}
+          </span>
+          {otraSemana && f.proximaRevision && (
+            <span className="text-atenuado text-[11.5px] first-letter:uppercase">{fechaRevision(f.proximaRevision)}</span>
+          )}
+        </span>
+      </span>
+      <span className="text-right shrink-0">
+        {f.pesoMedio !== null ? (
+          <>
+            <span className="block font-bold text-[16px] leading-tight tabular-nums">
+              {coma(f.pesoMedio)} <span className="text-[11.5px] text-atenuado font-semibold">kg</span>
+            </span>
+            {f.variacionPct !== null && (
+              <span
+                className="block text-[12px] font-semibold tabular-nums"
+                style={{ color: f.sugerencia ? "var(--color-aviso)" : "var(--color-verde)" }}
+              >
+                {signo(f.variacionPct)}
+                {coma(Math.abs(f.variacionPct))} %
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="block text-atenuado text-[16px] font-bold">—</span>
+        )}
+      </span>
+    </button>
   );
 }

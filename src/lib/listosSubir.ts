@@ -152,3 +152,31 @@ export function listosParaSubir(
   }
   return resultado;
 }
+
+/** Cliente de Supabase (el del navegador del entrenador) */
+type Db = ReturnType<typeof import("@/lib/supabase/cliente").crearClienteNavegador>;
+
+/**
+ * Sube el salto a las series efectivas de ese ejercicio en su rutina
+ * (esta semana y las siguientes, cada una sobre su propio peso).
+ * "parcial": algunas series se subieron y otras no.
+ */
+export async function subirCarga(supabase: Db, it: ListoParaSubir): Promise<"ok" | "parcial" | "error"> {
+  const delta = it.kgNuevo - it.kgActual;
+  const { data: series, error } = await supabase
+    .from("series_prescritas")
+    .select("id, kg")
+    .in("rutina_ejercicio_id", it.rutinaEjercicioIds)
+    .neq("tipo", "calentamiento")
+    .not("kg", "is", null);
+  if (error || !series) return "error";
+  const resultados = await Promise.all(
+    series.map((s) =>
+      supabase
+        .from("series_prescritas")
+        .update({ kg: Math.round((Number(s.kg) + delta) * 100) / 100 })
+        .eq("id", s.id)
+    )
+  );
+  return resultados.some((r) => r.error) ? "parcial" : "ok";
+}

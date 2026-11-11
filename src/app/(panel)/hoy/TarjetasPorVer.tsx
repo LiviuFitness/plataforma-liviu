@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Mic, Square, Trophy, X } from "lucide-react";
+import { Check, Mic, Square, Trophy, X, Eye } from "lucide-react";
+import GrupoPanel from "@/componentes/GrupoPanel";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { Avatar } from "@/componentes/ui";
 
@@ -171,9 +172,11 @@ export default function TarjetasPorVer({ entrenos }: { entrenos: EntrenoPorVer[]
   }
 
   return (
-    <div className="mb-6">
+    <GrupoPanel titulo="ENTRENOS POR VER" Icono={Eye}>
       <div className="flex items-baseline justify-between gap-3 mb-2">
-        <div className="titulo-seccion !mb-0">Entrenos por ver · {pendientes}</div>
+        <div className="text-texto-2 text-[13px]">
+          {pendientes === 0 ? "Todos vistos" : `${pendientes} sin ver`}
+        </div>
         {pendientes > 0 && (
           <button type="button" className="text-acento text-[12.5px] font-semibold cursor-pointer shrink-0" onClick={marcarTodos}>
             Marcar todos vistos
@@ -288,6 +291,6 @@ export default function TarjetasPorVer({ entrenos }: { entrenos: EntrenoPorVer[]
           );
         })}
       </div>
-    </div>
+    </GrupoPanel>
   );
 }
