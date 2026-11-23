@@ -40,9 +40,8 @@ interface FilaSerieParaPR {
   completada: boolean;
   tipo: string;
   ejercicio_sustituto_id?: string | null;
-  rutina_ejercicios: {
-    ejercicios: { nombre: string; grupo_muscular: string } | null;
-  } | null;
+  /** El ejercicio de la propia serie (no el de la rutina, que puede cambiar) */
+  ejercicio: { nombre: string; grupo_muscular: string } | null;
 }
 
 interface FilaSesionParaPR {
@@ -63,7 +62,7 @@ function calcularPrReciente(
 
   for (const sesion of cronologico) {
     for (const s of sesion.series_realizadas ?? []) {
-      const nombre = s.rutina_ejercicios?.ejercicios?.nombre;
+      const nombre = s.ejercicio?.nombre;
       if (!nombre || !s.completada || s.tipo === "calentamiento" || s.kg === null)
         continue;
       if (s.ejercicio_sustituto_id) continue; // hecha con otro ejercicio
@@ -120,7 +119,7 @@ export default async function PaginaInicio() {
       .select(
         `fecha_inicio, dia_id,
          series_realizadas ( kg, reps, reps_extra, completada, tipo, ejercicio_sustituto_id,
-           rutina_ejercicios ( ejercicios ( nombre, grupo_muscular ) ) )`
+           ejercicio:ejercicios!series_realizadas_ejercicio_fk ( nombre, grupo_muscular ) )`
       )
       .eq("cliente_id", user.id)
       .gte("fecha_inicio", hace60dias)
@@ -295,7 +294,7 @@ export default async function PaginaInicio() {
   const volumenMuscular = calcularVolumenMuscular(
     (listaSesiones as unknown as FilaSesionParaPR[]).flatMap((s) =>
       (s.series_realizadas ?? []).flatMap((serie) => {
-        const grupo = serie.rutina_ejercicios?.ejercicios?.grupo_muscular;
+        const grupo = serie.ejercicio?.grupo_muscular;
         return grupo
           ? [{ fecha: s.fecha_inicio, grupo, completada: serie.completada, tipo: serie.tipo }]
           : [];

@@ -40,7 +40,7 @@ interface FilaSerie {
   completada: boolean;
   tipo: string;
   ejercicio_sustituto_id: string | null;
-  rutina_ejercicios: { ejercicios: { nombre: string } | null } | null;
+  ejercicio: { nombre: string } | null;
 }
 
 function mesesEntre(desde: string, hasta: string): number {
@@ -69,7 +69,7 @@ export async function cargarInforme(
         .select(
           `fecha_inicio,
            series_realizadas ( kg, completada, tipo, ejercicio_sustituto_id,
-             rutina_ejercicios ( ejercicios ( nombre ) ) )`
+             ejercicio:ejercicios!series_realizadas_ejercicio_fk ( nombre ) )`
         )
         .eq("cliente_id", clienteId)
         .order("fecha_inicio", { ascending: true })
@@ -91,7 +91,7 @@ export async function cargarInforme(
   for (const s of (sesiones ?? []) as unknown as { series_realizadas: FilaSerie[] }[]) {
     const enSesion = new Map<string, number>();
     for (const x of s.series_realizadas ?? []) {
-      const nombre = x.rutina_ejercicios?.ejercicios?.nombre;
+      const nombre = x.ejercicio?.nombre;
       if (!nombre || !x.completada || x.tipo === "calentamiento" || x.kg === null) continue;
       if (x.ejercicio_sustituto_id) continue;
       enSesion.set(nombre, Math.max(enSesion.get(nombre) ?? 0, Number(x.kg)));

@@ -87,7 +87,7 @@ export default async function PaginaRevision() {
       .select(
         `cliente_id, fecha_inicio,
          series_realizadas ( kg, reps, rir, completada, tipo, ejercicio_sustituto_id,
-           rutina_ejercicios ( ejercicio_id ) )`
+           ejercicio_id )`
       )
       .gte("fecha_inicio", new Date(new Date().setDate(new Date().getDate() - 28)).toISOString()),
     /* Revisiones ya cerradas esta semana (si la tabla aún no existe, viene vacío) */

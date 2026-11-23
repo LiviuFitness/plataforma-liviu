@@ -1048,6 +1048,9 @@ export default function SesionEnCurso({
           const rir = parsearRir(s.rir);
           return {
             rutina_ejercicio_id: e.rutinaEjercicioId,
+            /* El ejercicio va en la propia serie: si luego se edita la
+             * rutina, el historial no pierde de qué ejercicio era */
+            ...(e.ejercicioId ? { ejercicio_id: e.ejercicioId } : {}),
             orden: j,
             tipo: s.tipo,
             kg: carga.kg,

@@ -11,7 +11,7 @@ interface Serie {
   completada: boolean;
   tipo: string;
   ejercicio_sustituto_id: string | null;
-  rutina_ejercicios: { ejercicios: { nombre: string } | null } | null;
+  ejercicio: { nombre: string } | null;
 }
 
 export interface SesionMes {
@@ -95,7 +95,7 @@ export function calcularResumenMes(d: {
     for (const x of s.series_realizadas ?? []) {
       if (!x.completada) continue;
       if (x.kg !== null) kgTotales += Number(x.kg) * ((x.reps ?? 0) + (x.reps_extra ?? 0));
-      const nombre = x.rutina_ejercicios?.ejercicios?.nombre;
+      const nombre = x.ejercicio?.nombre;
       if (!nombre || x.tipo === "calentamiento" || x.kg === null || x.ejercicio_sustituto_id) continue;
       enSesion.set(nombre, Math.max(enSesion.get(nombre) ?? 0, Number(x.kg)));
     }
@@ -107,7 +107,7 @@ export function calcularResumenMes(d: {
   const mejorAntes = new Map<string, number>();
   for (const s of previas) {
     for (const x of s.series_realizadas ?? []) {
-      const nombre = x.rutina_ejercicios?.ejercicios?.nombre;
+      const nombre = x.ejercicio?.nombre;
       if (!nombre || !x.completada || x.tipo === "calentamiento" || x.kg === null || x.ejercicio_sustituto_id) continue;
       mejorAntes.set(nombre, Math.max(mejorAntes.get(nombre) ?? 0, Number(x.kg)));
     }

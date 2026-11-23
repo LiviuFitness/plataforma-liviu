@@ -31,7 +31,7 @@ export default async function PaginaResumen({
       .select(
         `fecha_inicio, fecha_fin,
          series_realizadas ( kg, reps, reps_extra, completada, tipo, ejercicio_sustituto_id,
-           rutina_ejercicios ( ejercicios ( nombre ) ) )`
+           ejercicio:ejercicios!series_realizadas_ejercicio_fk ( nombre ) )`
       )
       .eq("cliente_id", user.id)
       .gte("fecha_inicio", desde)

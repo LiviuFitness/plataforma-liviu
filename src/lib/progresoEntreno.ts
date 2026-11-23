@@ -58,10 +58,10 @@ interface FilaSerieRealizada {
   tipo: string;
   /** Hecha con otro ejercicio ("máquina ocupada"): no es marca del pautado. */
   ejercicio_sustituto_id: string | null;
-  rutina_ejercicios: {
-    orden?: number;
-    ejercicios: { nombre: string; grupo_muscular: string } | null;
-  } | null;
+  /** Solo para ordenar como en la rutina; puede no estar si se editó */
+  rutina_ejercicios: { orden?: number } | null;
+  /** El ejercicio de la propia serie (no el de la rutina, que puede cambiar) */
+  ejercicio: { nombre: string; grupo_muscular: string } | null;
 }
 
 interface FilaSesion {
@@ -80,7 +80,7 @@ interface FilaSesion {
 function resumenEjercicios(series: FilaSerieRealizada[]): { nombre: string; series: string }[] {
   const porEjercicio = new Map<string, { orden: number; partes: { orden: number; txt: string }[] }>();
   for (const x of series) {
-    const nombre = x.rutina_ejercicios?.ejercicios?.nombre;
+    const nombre = x.ejercicio?.nombre;
     if (!nombre || !x.completada || x.tipo === "calentamiento") continue;
     const kg = x.kg === null ? null : String(Number(x.kg)).replace(".", ",");
     const txt = kg && x.reps ? `${kg}×${x.reps}` : x.reps ? `${x.reps} reps` : "hecha";
@@ -107,7 +107,7 @@ export async function resolverProgresoEntreno(
       `id, fecha_inicio, fecha_fin, notas_cliente, sensacion, prs_pre, expres,
        rutina_dias ( nombre, opcional ),
        series_realizadas ( orden, kg, reps, completada, tipo, ejercicio_sustituto_id,
-         rutina_ejercicios ( orden, ejercicios ( nombre, grupo_muscular ) ) )`
+         rutina_ejercicios ( orden ), ejercicio:ejercicios!series_realizadas_ejercicio_fk ( nombre, grupo_muscular ) )`
     )
     .eq("cliente_id", clienteId)
     .order("fecha_inicio", { ascending: false })
@@ -119,7 +119,7 @@ export async function resolverProgresoEntreno(
   const mejores = new Map<string, PR>();
   for (const sesion of listaSesiones) {
     for (const serie of sesion.series_realizadas ?? []) {
-      const nombre = serie.rutina_ejercicios?.ejercicios?.nombre;
+      const nombre = serie.ejercicio?.nombre;
       if (!nombre || !serie.completada || serie.tipo === "calentamiento") continue;
       if (serie.ejercicio_sustituto_id) continue;
       // Hace falta peso Y repeticiones: una serie marcada como hecha pero
@@ -152,7 +152,7 @@ export async function resolverProgresoEntreno(
   for (const sesion of cronologico) {
     const mejorEnSesion = new Map<string, number>();
     for (const serie of sesion.series_realizadas ?? []) {
-      const nombre = serie.rutina_ejercicios?.ejercicios?.nombre;
+      const nombre = serie.ejercicio?.nombre;
       // Mismo criterio que los récords de arriba, para que la gráfica de
       // progresión no dibuje picos de series sin repeticiones.
       if (
@@ -199,7 +199,7 @@ export async function resolverProgresoEntreno(
   const volumenMuscular = calcularVolumenMuscular(
     listaSesiones.flatMap((s) =>
       (s.series_realizadas ?? []).flatMap((serie) => {
-        const grupo = serie.rutina_ejercicios?.ejercicios?.grupo_muscular;
+        const grupo = serie.ejercicio?.grupo_muscular;
         return grupo
           ? [{ fecha: s.fecha_inicio, grupo, completada: serie.completada, tipo: serie.tipo }]
           : [];

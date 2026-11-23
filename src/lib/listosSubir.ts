@@ -39,7 +39,7 @@ interface SerieRealizada {
   completada: boolean;
   tipo: string;
   ejercicio_sustituto_id: string | null;
-  rutina_ejercicios: { ejercicio_id: string } | null;
+  ejercicio_id: string | null;
 }
 
 export interface SesionParaSubir {
@@ -107,7 +107,7 @@ export function listosParaSubir(
         for (const s of suyas) {
           const series = (s.series_realizadas ?? []).filter(
             (x) =>
-              x.rutina_ejercicios?.ejercicio_id === re.ejercicio_id &&
+              x.ejercicio_id === re.ejercicio_id &&
               !x.ejercicio_sustituto_id &&
               x.completada &&
               efectiva(x.tipo)

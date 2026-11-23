@@ -54,7 +54,7 @@ export default function SiguienteMesociclo({ rutina, clienteId }: { rutina: Ruti
     hace28.setDate(hace28.getDate() - 28);
     const { data } = await crearClienteNavegador()
       .from("sesiones")
-      .select("series_realizadas ( kg, completada, tipo, ejercicio_sustituto_id, rutina_ejercicios ( ejercicio_id ) )")
+      .select("series_realizadas ( kg, completada, tipo, ejercicio_sustituto_id, ejercicio_id )")
       .eq("cliente_id", clienteId)
       .gte("fecha_inicio", hace28.toISOString());
     const mejor = new Map<string, number>();
@@ -64,9 +64,9 @@ export default function SiguienteMesociclo({ rutina, clienteId }: { rutina: Ruti
         completada: boolean;
         tipo: string;
         ejercicio_sustituto_id: string | null;
-        rutina_ejercicios: { ejercicio_id: string } | null;
+        ejercicio_id: string | null;
       }[]) {
-        const id = x.rutina_ejercicios?.ejercicio_id;
+        const id = x.ejercicio_id;
         if (!id || !x.completada || x.kg === null || x.tipo === "calentamiento" || x.ejercicio_sustituto_id) continue;
         mejor.set(id, Math.max(mejor.get(id) ?? 0, Number(x.kg)));
       }

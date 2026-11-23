@@ -11,7 +11,7 @@ interface SerieResumen {
   completada: boolean;
   tipo: string;
   ejercicio_sustituto_id?: string | null;
-  rutina_ejercicios: { ejercicios: { nombre: string } | null } | null;
+  ejercicio: { nombre: string } | null;
 }
 
 export interface SesionResumen {
@@ -86,7 +86,7 @@ export function resumenSemanaPasada(
     const pasada = t >= lunesPasada;
     const maxSesion = new Map<string, number>();
     for (const x of s.series_realizadas ?? []) {
-      const nombre = x.rutina_ejercicios?.ejercicios?.nombre;
+      const nombre = x.ejercicio?.nombre;
       if (!nombre || !x.completada || x.tipo === "calentamiento" || x.kg === null) continue;
       if (x.ejercicio_sustituto_id) continue;
       maxSesion.set(nombre, Math.max(maxSesion.get(nombre) ?? 0, Number(x.kg)));
