@@ -51,6 +51,9 @@ interface FilaSerieRealizada {
   completada: boolean;
   tipo: string;
   ejercicio_sustituto_id: string | null;
+  /** El ejercicio de la propia serie: sobrevive a editar la rutina.
+   * Puede no venir si el SQL del 23-nov aún no está pegado. */
+  ejercicio_id?: string | null;
   rutina_ejercicios: {
     ejercicio_id: string;
     series_prescritas: FilaSerie[];
@@ -126,7 +129,7 @@ export default async function PaginaSesionPresencial({
   for (const sesion of (previas ?? []) as unknown as FilaSesionPrevia[]) {
     const porEjercicio = new Map<string, FilaSerieRealizada[]>();
     for (const s of sesion.series_realizadas ?? []) {
-      const ejercicioId = s.rutina_ejercicios?.ejercicio_id;
+      const ejercicioId = s.ejercicio_id ?? s.rutina_ejercicios?.ejercicio_id;
       if (!ejercicioId || !s.completada || s.tipo === "calentamiento") continue;
       // Hecha con otro ejercicio ("máquina ocupada"): no cuenta para este
       if (s.ejercicio_sustituto_id) continue;

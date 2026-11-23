@@ -6,11 +6,9 @@ import Link from "next/link";
 import { ArrowLeftRight, BookmarkPlus, CalendarRange, Check, GripVertical, Play, AlertCircle, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
+import { guardarEjerciciosDia } from "@/lib/guardarEjerciciosDia";
 import {
   aRutinaUI,
-  parsearCarga,
-  parsearReps,
-  parsearRir,
   SELECT_RUTINA_COMPLETA,
   type FilaRutina,
 } from "@/lib/rutinas";
@@ -370,9 +368,8 @@ export default function EditorRutina({
   }
 
   /**
-   * Guardar un día: actualiza el nombre y reescribe sus ejercicios y
-   * series. Los campos flexibles (reps "6-10", carga "90 goma azul",
-   * RIR "2" o "P+ISO") se descomponen aquí.
+   * Guardar un día: actualiza el nombre, sus ejercicios y sus series
+   * (los campos flexibles se descomponen en guardarEjerciciosDia).
    */
   async function guardarDia(indice: number, dia: DiaUI): Promise<boolean> {
     setCargando(true);
@@ -392,55 +389,9 @@ export default function EditorRutina({
         .eq("orden", dia.orden);
     }
 
-    const { error: e2 } = await supabase
-      .from("rutina_ejercicios")
-      .delete()
-      .eq("dia_id", dia.id);
-
-    let fallo = !!(e1 || e2);
-
-    if (!fallo) {
-      for (let i = 0; i < dia.ejercicios.length && !fallo; i++) {
-        const ej = dia.ejercicios[i];
-        const { data: fila, error: e3 } = await supabase
-          .from("rutina_ejercicios")
-          .insert({
-            dia_id: dia.id,
-            ejercicio_id: ej.ejercicio_id,
-            orden: i,
-            descanso_seg: ej.descanso_seg,
-            notas: ej.notas || null,
-            grupo_superserie: ej.grupoSuperserie,
-          })
-          .select("id")
-          .single();
-        if (e3 || !fila) {
-          fallo = true;
-          break;
-        }
-        if (ej.series.length > 0) {
-          const { error: e4 } = await supabase.from("series_prescritas").insert(
-            ej.series.map((s, j) => {
-              const reps = parsearReps(s.reps);
-              const carga = parsearCarga(s.kg);
-              const rir = parsearRir(s.rir);
-              return {
-                rutina_ejercicio_id: fila.id,
-                orden: j,
-                tipo: s.tipo,
-                kg: carga.kg,
-                carga_texto: carga.carga_texto,
-                reps: reps.reps,
-                reps_max: reps.reps_max,
-                rir: rir.rir,
-                tecnica: rir.tecnica,
-              };
-            })
-          );
-          if (e4) fallo = true;
-        }
-      }
-    }
+    /* Actualiza los ejercicios que ya estaban en vez de borrarlos: así
+     * lo que el cliente apuntó no pierde su ejercicio (ver la función) */
+    const fallo = !!e1 || !(await guardarEjerciciosDia(supabase, dia));
 
     setCargando(false);
     if (fallo) {

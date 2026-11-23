@@ -73,12 +73,13 @@ export async function subirSesion(supabase: Supabase, p: SesionParaSubir): Promi
   let { error: e3 } = await supabase
     .from("series_realizadas")
     .insert(p.series.map((s) => ({ ...s, sesion_id: sesionId })));
-  /* Sin la columna de reps parciales (SQL aún sin pegar): sin ellas */
+  /* Sin las columnas nuevas (SQL aún sin pegar): sin ellas */
   if (e3 && (e3.code === "PGRST204" || e3.code === "42703")) {
     ({ error: e3 } = await supabase.from("series_realizadas").insert(
       p.series.map((s) => {
-        const { reps_parciales: _p, ...resto } = s;
+        const { reps_parciales: _p, ejercicio_id: _e, ...resto } = s;
         void _p;
+        void _e;
         return { ...resto, sesion_id: sesionId };
       })
     ));
