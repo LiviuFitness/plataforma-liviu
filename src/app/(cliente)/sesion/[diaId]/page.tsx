@@ -86,7 +86,7 @@ export default async function PaginaSesion({
     supabase
       .from("rutina_dias")
       .select(
-        `id, nombre, rutina_id,
+        `id, nombre, rutina_id, semana,
          rutina_ejercicios (
            id, orden, descanso_seg, notas, ejercicio_id, grupo_superserie,
            ejercicios ( nombre, grupo_muscular, instrucciones, video_url ),
@@ -284,6 +284,7 @@ export default async function PaginaSesion({
       gimnasios={gimnasios}
       gimnasioInicial={gimnasios.some((g) => g.id === ultimoGym) ? ultimoGym : (gimnasios[0]?.id ?? null)}
       avisoDescanso
+      microciclo={{ rutinaId: dia.rutina_id as string, semana: (dia.semana as number) ?? 1 }}
       conIA={!!process.env.ANTHROPIC_API_KEY}
       visibleComunidad={perfilComunidad?.visible_en_comunidad === true}
       pesoKg={ultimoPeso?.peso ? Number(ultimoPeso.peso) : null}

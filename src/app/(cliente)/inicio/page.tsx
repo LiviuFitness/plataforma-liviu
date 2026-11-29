@@ -5,13 +5,13 @@ import { aRutinaUI, diaQueToca, SELECT_RUTINA_COMPLETA, type FilaRutina } from "
 import { fraseDelDia, saludoSegunHora } from "@/lib/frases";
 import {
   Bell,
-  Check,
   ChevronRight,
   Flame,
   TrendingUp,
   Trophy,
   UtensilsCrossed,
 } from "lucide-react";
+import { BarraMesociclo } from "@/componentes/HojaMesociclo";
 import RegistroPesoRapido from "./RegistroPesoRapido";
 import MarcarAvisosVistos from "./MarcarAvisosVistos";
 import IconoMancuerna from "@/componentes/IconoMancuerna";
@@ -312,6 +312,17 @@ export default async function PaginaInicio() {
   // Próximo día sugerido: el siguiente obligatorio al último que entrenó
   const proximoDia = rutina ? diaQueToca(rutina.dias, listaSesiones) : null;
 
+  /* Microciclo: en qué semana del mesociclo va y cuántas sesiones lleva
+   * de ella. Al hacer tantas como días obligatorios, pasa sola a la
+   * siguiente (trigger avanzar_microciclo), como en el Excel de Liviu. */
+  const microActual = rutinaCompleta?.semana_actual ?? 1;
+  const microTotal = rutinaCompleta ? Math.max(1, ...rutinaCompleta.dias.map((d) => d.semana)) : 1;
+  const idsMicro = new Set(
+    (rutinaCompleta?.dias ?? []).filter((d) => d.semana === microActual && !d.opcional).map((d) => d.id)
+  );
+  const hechasMicro = listaSesiones.filter((s) => s.dia_id && idsMicro.has(s.dia_id)).length;
+  const obligatoriosMicro = idsMicro.size;
+
   // Duración estimada: no existe como dato en el modelo, se aproxima a
   // partir de las series efectivas (~2.5-3.2 min por serie, cambio de
   // ejercicio incluido) solo para mostrar un rango orientativo.
@@ -542,29 +553,22 @@ export default async function PaginaInicio() {
               Empezar sesión →
             </Link>
 
-            <div className="flex items-center gap-3 pt-3.5 mt-4 border-t border-borde">
-              <div className="flex gap-1.5">
-                {["L", "M", "X", "J", "V", "S", "D"].map((d, i) => (
-                  <span
-                    key={i}
-                    className={`w-[26px] h-[26px] rounded-[8px] flex items-center justify-center text-[10.5px] font-bold border ${
-                      diasEntrenados[i]
-                        ? "bg-acento/15 border-acento/45 text-acento"
-                        : i === hoySemana
-                          ? "border-acento/45 border-dashed text-acento"
-                          : "border-borde-2 text-atenuado"
-                    }`}
-                    aria-label={`${d}${diasEntrenados[i] ? ": entrenado" : ""}${
-                      i === hoySemana ? " (hoy)" : ""
-                    }`}
-                  >
-                    {diasEntrenados[i] ? <Check size={12} strokeWidth={3} /> : d}
-                  </span>
-                ))}
+            {/* Por dónde va: la semana de su mesociclo, no la del calendario */}
+            <div className="pt-3.5 mt-4 border-t border-borde">
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <span className="text-atenuado text-[11px] font-bold tracking-[0.08em] uppercase">Microciclo</span>
+                <span className="text-[13px] tabular-nums">
+                  <b className="text-white text-[17px]">{microActual}</b>
+                  <span className="text-atenuado"> de {microTotal}</span>
+                </span>
               </div>
-              <div className="flex-1 min-w-0 text-right text-[12.5px] leading-tight tabular-nums">
-                <b>{hechosSemana}</b>
-                <span className="text-atenuado"> de {objetivoSemana}</span>
+              <BarraMesociclo semana={microActual} total={microTotal} />
+              <div className="text-texto-2 text-[12.5px] leading-snug mt-2.5">
+                Llevas <b className="text-white">{Math.min(hechasMicro, obligatoriosMicro)} de {obligatoriosMicro}</b>{" "}
+                {obligatoriosMicro === 1 ? "sesión" : "sesiones"}.{" "}
+                {microActual < microTotal
+                  ? `Al hacer ${obligatoriosMicro === 1 ? "la" : `las ${obligatoriosMicro}`} pasas al microciclo ${microActual + 1}.`
+                  : "Es la última semana de tu mesociclo."}
               </div>
             </div>
             {rachaSemanas > 0 && (
@@ -610,6 +614,23 @@ export default async function PaginaInicio() {
       )}
 
       {proximoDia && <AnillosSemana datos={anillos} />}
+
+      {/* El microciclo que acaba de cerrar, mientras empieza el siguiente */}
+      {proximoDia && microActual > 1 && hechasMicro < 2 && (
+        <Link
+          href={`/resumen/microciclo?n=${microActual - 1}`}
+          className="tarjeta !p-4 !mb-3 flex items-center gap-3 anim-pulsable anim-entrada-2"
+        >
+          <span className="w-11 h-11 rounded-full bg-dorado/15 grid place-items-center shrink-0">
+            <Trophy size={19} className="text-dorado" />
+          </span>
+          <div className="flex-1 min-w-0">
+            <div className="font-bold text-[15px] leading-tight">Tu microciclo {microActual - 1}, en resumen</div>
+            <div className="text-atenuado text-[12.5px]">Sesiones, récords y volumen de esa semana</div>
+          </div>
+          <ChevronRight size={16} className="text-atenuado shrink-0" />
+        </Link>
+      )}
 
       {entrenosMesPasado > 0 && (
         <Link href="/resumen" className="tarjeta tarjeta-dorado !p-4 !mb-3 flex items-center gap-3 anim-pulsable anim-entrada-2">

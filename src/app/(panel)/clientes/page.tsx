@@ -39,7 +39,11 @@ export default async function PaginaClientes() {
       .limit(500),
     /* Quién tiene ya plan: con el traspaso de clientes, "a quién le
      * falta la rutina o la dieta" es la pregunta del día. */
-    supabase.from("rutinas").select("cliente_id").eq("activa", true).not("cliente_id", "is", null),
+    supabase
+      .from("rutinas")
+      .select("cliente_id, semana_actual, rutina_dias ( semana )")
+      .eq("activa", true)
+      .not("cliente_id", "is", null),
     supabase
       .from("dietas")
       .select("cliente_id")
@@ -48,6 +52,15 @@ export default async function PaginaClientes() {
       .not("cliente_id", "is", null),
     contadoresPanel(supabase),
   ]);
+
+  /* Pesos de las dos últimas semanas: el cambio de la media de 7 días */
+  const hace14 = new Date();
+  hace14.setDate(hace14.getDate() - 14);
+  const { data: pesos } = await supabase
+    .from("medidas")
+    .select("cliente_id, fecha, peso")
+    .not("peso", "is", null)
+    .gte("fecha", hace14.toLocaleDateString("sv-SE"));
 
   /* Una sola lectura del reloj para toda la pantalla: los días sin
    * entrenar y los días desde el alta se cuentan contra el mismo
@@ -101,6 +114,27 @@ export default async function PaginaClientes() {
     );
   }
 
+  /* Mesociclo de cada cliente: semana en curso y semanas que tiene */
+  const mesociclo: Record<string, { semana: number; total: number }> = {};
+  for (const r of rutinasActivas ?? []) {
+    const total = Math.max(1, ...((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
+    mesociclo[r.cliente_id as string] = { semana: Math.min(r.semana_actual as number, total), total };
+  }
+
+  /* Peso: media de los últimos 7 días menos la de los 7 anteriores */
+  const corte = new Date(ahora - 7 * 86400000).toLocaleDateString("sv-SE");
+  const acum = new Map<string, { a: number[]; b: number[] }>();
+  for (const m of pesos ?? []) {
+    const x = acum.get(m.cliente_id) ?? { a: [], b: [] };
+    (m.fecha >= corte ? x.a : x.b).push(Number(m.peso));
+    acum.set(m.cliente_id, x);
+  }
+  const media = (v: number[]) => v.reduce((s, n) => s + n, 0) / v.length;
+  const cambioPeso: Record<string, number> = {};
+  for (const [id, { a, b }] of acum) {
+    if (a.length && b.length) cambioPeso[id] = Math.round((media(a) - media(b)) * 10) / 10;
+  }
+
   return (
     <>
     <SeccionesPanel grupo="personas" contadores={contadores} />
@@ -114,6 +148,8 @@ export default async function PaginaClientes() {
       sinEntrenarSemana={sinEntrenarSemana}
       hoy={new Date(ahora).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" })}
       conRutina={[...new Set((rutinasActivas ?? []).map((r) => r.cliente_id as string))]}
+      mesociclo={mesociclo}
+      cambioPeso={cambioPeso}
       conDieta={[...new Set((dietasActivas ?? []).map((d) => d.cliente_id as string))]}
     />
     </>

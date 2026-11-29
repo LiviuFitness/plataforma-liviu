@@ -14,6 +14,7 @@ import AccesoApp from "./AccesoApp";
 import { esSinAcceso } from "@/lib/accesoClientes";
 import RutinaConIA from "@/componentes/RutinaConIA";
 import SiguienteMesociclo from "@/componentes/SiguienteMesociclo";
+import HojaMesociclo from "@/componentes/HojaMesociclo";
 import TabHabitos from "./TabHabitos";
 import HiloChat from "@/componentes/HiloChat";
 import VistaComoCliente from "@/componentes/VistaComoCliente";
@@ -340,6 +341,11 @@ export default function FichaCliente({
           alternativas={alternativas}
           onSalir={() => setViendoComoCliente(false)}
         />
+      )}
+
+      {/* La hoja del mesociclo, como el Excel: lo primero que se ve */}
+      {vista === "entreno" && rutina && !editandoDia && !viendoComoCliente && (
+        <HojaMesociclo rutina={rutina} adherencia={adherencia} />
       )}
 
       {vista === "entreno" && rutina && !editandoDia && (

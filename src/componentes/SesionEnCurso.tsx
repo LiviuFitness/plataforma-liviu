@@ -447,6 +447,7 @@ export default function SesionEnCurso({
   gimnasios = [],
   gimnasioInicial = null,
   avisoDescanso = false,
+  microciclo,
 }: {
   clienteId: string;
   diaId: string;
@@ -481,6 +482,9 @@ export default function SesionEnCurso({
   gimnasioInicial?: string | null;
   /** Avisar del fin del descanso si bloquea el móvil (solo el cliente) */
   avisoDescanso?: boolean;
+  /** Rutina y semana de este día: si al guardar la rutina ha pasado a la
+   * semana siguiente, se enseña el resumen del microciclo completado */
+  microciclo?: { rutinaId: string; semana: number };
 }) {
   const router = useRouter();
   const [ejercicios, setEjercicios] = useState(ejerciciosIniciales);
@@ -1225,6 +1229,18 @@ export default function SesionEnCurso({
       return;
     }
     await publicarEnComunidad();
+    /* Si esta sesión ha cerrado el microciclo (el avance lo hace la base al
+     * guardarla), en vez de volver al inicio se celebra la semana */
+    if (accion === "inicio" && microciclo && !nombreCliente) {
+      const { data } = await crearClienteNavegador()
+        .from("rutinas")
+        .select("semana_actual")
+        .eq("id", microciclo.rutinaId)
+        .maybeSingle();
+      if (data && (data.semana_actual as number) > microciclo.semana) {
+        destino = `/resumen/microciclo?n=${microciclo.semana}&nuevo=1`;
+      }
+    }
     /* No se limpia el estado a propósito: los botones siguen bloqueados
      * mientras Next prepara la pantalla de destino. */
     router.push(destino);

@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Megaphone, MessageCircle, Search, UserPlus } from "lucide-react";
-import { Avatar } from "@/componentes/ui";
-import { claseTono, estadoRevision } from "@/lib/revisionCliente";
+import { Megaphone, MessageCircle, Search, UserPlus } from "lucide-react";
+import { BarraMesociclo } from "@/componentes/HojaMesociclo";
+import { estadoRevision } from "@/lib/revisionCliente";
 import { estadoCliente } from "@/lib/estadoCliente";
 import HojaMensajeVarios from "@/componentes/HojaMensajeVarios";
 import HojaAnadirCliente from "./HojaAnadirCliente";
@@ -14,6 +14,7 @@ type Filtro = "todos" | "atencion" | "revision" | "sin-rutina" | "sin-dieta" | "
 
 const ANILLO = { riesgo: "var(--color-peligro)", atencion: "var(--color-aviso)", "al-dia": "var(--color-verde)" } as const;
 const ORDEN_NIVEL = { riesgo: 0, atencion: 1, "al-dia": 2 } as const;
+const COLUMNAS = "minmax(0,1fr) 74px 44px 52px";
 
 /** Listado de clientes con buscador y filtros. Las invitaciones tienen
  * su propia pantalla, en la segunda fila de navegación. */
@@ -28,6 +29,8 @@ export default function ListaClientes({
   conDieta,
   sinEntrenarSemana,
   hoy,
+  mesociclo,
+  cambioPeso,
 }: {
   clientes: Perfil[];
   adherencias: Record<string, number>;
@@ -44,6 +47,10 @@ export default function ListaClientes({
   sinEntrenarSemana: string[];
   /** "AAAA-MM-DD" de hoy en Madrid, calculado en el servidor */
   hoy: string;
+  /** Semana en curso y semanas de su rutina activa */
+  mesociclo: Record<string, { semana: number; total: number }>;
+  /** Kilos: media de los últimos 7 días menos la de los 7 anteriores */
+  cambioPeso: Record<string, number>;
 }) {
   const [busqueda, setBusqueda] = useState("");
 
@@ -205,85 +212,115 @@ export default function ListaClientes({
       )}
 
       {filtrados.length > 0 && (
-        <div className="grid grid-cols-2 gap-2.5 mb-6">
-          {filtrados
-            .slice()
-            .sort((a, b) => Number(b.activo) - Number(a.activo) || ORDEN_NIVEL[a.estado.nivel] - ORDEN_NIVEL[b.estado.nivel])
-            .map(({ c, dias, adh, estado, activo, sinRutina, sinDieta, revision }) => {
-              const actividad =
-                dias === undefined ? "Sin sesiones" : dias === 0 ? "Entrenó hoy" : dias === 1 ? "Entrenó ayer" : `Hace ${dias} días`;
-              const aviso = !activo
-                ? c.estado === "baja"
-                  ? "De baja"
-                  : "Pausado"
-                : sinRutina && sinDieta
-                  ? "Sin rutina ni dieta"
-                  : sinRutina
-                    ? "Sin rutina"
-                    : sinDieta
-                      ? "Sin dieta"
-                      : estado.nivel !== "al-dia" && estado.motivo && dias !== undefined && dias >= 3
-                        ? `${dias} días sin entrenar`
-                        : estado.nivel !== "al-dia"
-                          ? estado.motivo
-                          : null;
-              const pct = adh ?? 0;
-              return (
-                <Link
-                  key={c.id}
-                  href={`/clientes/${c.id}`}
-                  className={`tarjeta !mb-0 !p-3 flex flex-col items-center text-center relative anim-pulsable ${activo ? "" : "opacity-60"}`}
-                >
-                  {chatSinLeer[c.id] && (
-                    <span title="Te ha escrito" className="absolute top-2.5 right-2.5">
-                      <MessageCircle size={15} className="text-acento" fill="currentColor" />
-                    </span>
-                  )}
-                  {(alertas[c.id] ?? 0) > 0 && <span className="badge absolute top-2 left-2">{alertas[c.id]}</span>}
-                  <span
-                    className="rounded-full"
-                    style={{ boxShadow: activo ? `0 0 0 2px var(--color-fondo), 0 0 0 4px ${ANILLO[estado.nivel]}` : "none" }}
-                    title={estado.motivo ?? "Al día"}
+        <>
+          {/* En tabla, como el Excel: de un vistazo, en qué semana va cada
+            * uno, cómo cumple y hacia dónde va su peso */}
+          <section className="tarjeta !p-0 overflow-hidden !mb-2">
+            <div
+              className="grid gap-2 px-3 py-2 bg-campo border-b border-borde text-atenuado text-[10.5px] font-semibold uppercase tracking-wide"
+              style={{ gridTemplateColumns: COLUMNAS }}
+            >
+              <span>Cliente</span>
+              <span>Mesociclo</span>
+              <span className="text-right">Adh.</span>
+              <span className="text-right">Peso 7 d</span>
+            </div>
+            {filtrados
+              .slice()
+              .sort((a, b) => Number(b.activo) - Number(a.activo) || ORDEN_NIVEL[a.estado.nivel] - ORDEN_NIVEL[b.estado.nivel])
+              .map(({ c, dias, adh, estado, activo, sinRutina, sinDieta, revision }) => {
+                const actividad =
+                  dias === undefined ? "Sin sesiones" : dias === 0 ? "Entrenó hoy" : dias === 1 ? "Entrenó ayer" : `Hace ${dias} días`;
+                const aviso = !activo
+                  ? c.estado === "baja"
+                    ? "De baja"
+                    : "Pausado"
+                  : sinRutina && sinDieta
+                    ? "Sin rutina ni dieta"
+                    : sinRutina
+                      ? "Sin rutina"
+                      : sinDieta
+                        ? "Sin dieta"
+                        : estado.nivel !== "al-dia" && estado.motivo && dias !== undefined && dias >= 3
+                          ? `${dias} días sin entrenar`
+                          : estado.nivel !== "al-dia"
+                            ? estado.motivo
+                            : null;
+                const meso = mesociclo[c.id];
+                const pct = adh ?? null;
+                const peso = cambioPeso[c.id];
+                return (
+                  <Link
+                    key={c.id}
+                    href={`/clientes/${c.id}`}
+                    className={`grid gap-2 items-center px-3 py-2.5 border-b border-borde last:border-0 anim-pulsable ${activo ? "" : "opacity-60"}`}
+                    style={{ gridTemplateColumns: COLUMNAS }}
                   >
-                    <Avatar nombre={c.nombre} tamano={52} foto={c.avatar_url} />
-                  </span>
-                  <div className="font-bold text-[14px] leading-tight mt-2.5 break-words w-full">{c.nombre}</div>
-                  <div className="text-atenuado text-[11.5px] mt-0.5">{actividad}</div>
-                  {activo && adh !== undefined && (
-                    <>
-                      <div className="w-full h-1.5 rounded bg-borde-2 overflow-hidden mt-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ background: activo ? ANILLO[estado.nivel] : "var(--color-borde-2)" }}
+                        title={estado.motivo ?? "Al día"}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[14px] leading-tight break-words">
+                          {c.nombre}
+                          {chatSinLeer[c.id] && (
+                            <MessageCircle size={13} className="text-acento inline-block align-[-1px] ml-1.5" fill="currentColor" aria-label="Te ha escrito" />
+                          )}
+                          {(alertas[c.id] ?? 0) > 0 && <span className="badge inline-flex align-middle ml-1.5">{alertas[c.id]}</span>}
+                        </div>
                         <div
-                          className="h-full rounded"
-                          style={{
-                            width: `${Math.max(3, Math.min(100, pct))}%`,
-                            background: pct >= 85 ? "var(--color-verde)" : pct >= 60 ? "var(--color-aviso)" : "var(--color-peligro)",
-                          }}
-                        />
+                          className={`text-[11.5px] leading-snug break-words ${
+                            aviso ? (!activo ? "text-atenuado" : estado.nivel === "riesgo" ? "text-peligro" : "text-aviso") : "text-atenuado"
+                          }`}
+                        >
+                          {aviso ?? actividad}
+                          {activo && revision && revision.dias <= 3 && (
+                            <span className={`ml-1 font-bold ${revision.tono === "atrasada" ? "text-peligro" : "text-acento"}`}>
+                              · rev. {revision.corto}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-atenuado mt-1">{pct} % cumplido</div>
-                    </>
-                  )}
-                  {activo && revision && (
-                    <span
-                      className={`mt-2 text-[11px] font-bold rounded-full px-2 py-0.5 inline-flex items-center gap-1 ${claseTono[revision.tono]}`}
-                      title="Próxima revisión"
-                    >
-                      <CalendarClock size={11} /> {revision.tono === "atrasada" ? `revisión ${revision.corto}` : revision.corto}
-                    </span>
-                  )}
-                  {aviso && (
-                    <div
-                      className={`text-[11.5px] font-semibold mt-1.5 leading-tight break-words ${
-                        !activo ? "text-atenuado" : estado.nivel === "riesgo" ? "text-peligro" : "text-aviso"
-                      }`}
-                    >
-                      {aviso}
                     </div>
-                  )}
-                </Link>
-              );
-            })}
-        </div>
+                    <div className="min-w-0">
+                      {meso ? (
+                        <>
+                          <div className="text-[11.5px] tabular-nums mb-1">
+                            <b>S{meso.semana}</b>
+                            <span className="text-atenuado">/{meso.total}</span>
+                          </div>
+                          <BarraMesociclo semana={meso.semana} total={meso.total} alto={5} />
+                        </>
+                      ) : (
+                        <span className="text-atenuado text-[11.5px]">–</span>
+                      )}
+                    </div>
+                    <div
+                      className="text-right text-[13px] font-bold tabular-nums"
+                      style={{
+                        color:
+                          pct === null || !activo
+                            ? "var(--color-atenuado)"
+                            : pct >= 85
+                              ? "var(--color-verde)"
+                              : pct >= 60
+                                ? "var(--color-aviso)"
+                                : "var(--color-peligro)",
+                      }}
+                    >
+                      {pct === null ? "–" : `${pct}%`}
+                    </div>
+                    <div className="text-right text-[13px] tabular-nums font-semibold text-texto-2">
+                      {peso === undefined ? "–" : `${peso > 0 ? "+" : peso < 0 ? "−" : ""}${String(Math.abs(peso)).replace(".", ",")}`}
+                    </div>
+                  </Link>
+                );
+              })}
+          </section>
+          <div className="text-atenuado text-[11.5px] mb-6">Punto: verde al día · ámbar ojo · rojo necesita algo</div>
+        </>
       )}
     </>
   );
