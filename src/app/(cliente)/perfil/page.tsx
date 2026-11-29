@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import { calcularRachaSemanas } from "@/lib/racha";
 import PerfilCliente from "./PerfilCliente";
+import MisGimnasios from "./MisGimnasios";
+import { aGimnasio } from "@/lib/gimnasios";
 import type { Guia } from "@/lib/guias";
 import type { Ejercicio, Perfil } from "@/lib/tipos";
 
@@ -71,6 +73,19 @@ export default async function PaginaPerfil() {
 
   if (!perfil) redirect("/login");
 
+  /* Sus gimnasios y el del último entreno ("Habitual") */
+  const [{ data: filasGym }, { data: ultimaConGym }] = await Promise.all([
+    supabase.from("gimnasios").select("id, nombre, agujeros").eq("cliente_id", user.id).order("orden").order("creado_en"),
+    supabase
+      .from("sesiones")
+      .select("gimnasio_id")
+      .eq("cliente_id", user.id)
+      .not("gimnasio_id", "is", null)
+      .order("fecha_inicio", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
   return (
     <PerfilCliente
       perfil={perfil as Perfil}
@@ -83,6 +98,13 @@ export default async function PaginaPerfil() {
       totalSesiones={totalSesiones ?? 0}
       ultimoPeso={ultimaMedida?.peso ? Number(ultimaMedida.peso) : null}
       guias={(guias ?? []) as Guia[]}
+      gimnasios={
+        <MisGimnasios
+          clienteId={user.id}
+          iniciales={(filasGym ?? []).map(aGimnasio)}
+          habitual={(ultimaConGym?.gimnasio_id as string | undefined) ?? null}
+        />
+      }
     />
   );
 }

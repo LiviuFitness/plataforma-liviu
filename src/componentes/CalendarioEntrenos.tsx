@@ -214,6 +214,7 @@ function HojaSesion({ s, onCerrar }: { s: SesionHistorial; onCerrar: () => void 
             <div className="text-atenuado text-[12.5px] first-letter:uppercase">
               {fechaLarga(s.fecha)} · {horaDe(s.fecha)}
               {s.expres ? " · exprés" : ""}
+              {s.gimnasio ? ` · ${s.gimnasio}` : ""}
             </div>
           </div>
           <button className="ghost shrink-0 !px-2" onClick={onCerrar} aria-label="Cerrar">

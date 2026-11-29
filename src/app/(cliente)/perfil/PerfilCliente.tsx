@@ -24,6 +24,7 @@ export default function PerfilCliente({
   totalSesiones,
   ultimoPeso,
   guias,
+  gimnasios,
 }: {
   perfil: Perfil;
   biblioteca: Ejercicio[];
@@ -33,6 +34,8 @@ export default function PerfilCliente({
   totalSesiones: number;
   ultimoPeso: number | null;
   guias: Guia[];
+  /** "Mis gimnasios" (se pinta en el servidor y se pasa ya montado) */
+  gimnasios?: React.ReactNode;
 }) {
   const [visibleComunidad, setVisibleComunidad] = useState(perfil.visible_en_comunidad);
   const [guardandoComunidad, setGuardandoComunidad] = useState(false);
@@ -202,6 +205,8 @@ export default function PerfilCliente({
           label="Aparecer en la comunidad"
         />
       </section>
+
+      {gimnasios}
 
       <PanelAvisos
         usuarioId={perfil.id}

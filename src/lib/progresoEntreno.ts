@@ -35,6 +35,8 @@ export interface SesionHistorial {
   fin?: string | null;
   /** Lo que escribió el cliente al terminar */
   nota?: string | null;
+  /** Dónde entrenó (si tiene gimnasios) */
+  gimnasio?: string | null;
   /** Día opcional de su rutina (MMA, cardio…) */
   opcional?: boolean;
   /** Marcas nuevas de ese día: mejor que todo lo anterior en ese ejercicio */
@@ -73,6 +75,7 @@ interface FilaSesion {
   fecha_fin?: string | null;
   notas_cliente?: string | null;
   rutina_dias: { nombre: string; opcional?: boolean | null } | null;
+  gimnasios?: { nombre: string } | null;
   series_realizadas: FilaSerieRealizada[];
 }
 
@@ -105,7 +108,7 @@ export async function resolverProgresoEntreno(
     .from("sesiones")
     .select(
       `id, fecha_inicio, fecha_fin, notas_cliente, sensacion, prs_pre, expres,
-       rutina_dias ( nombre, opcional ),
+       rutina_dias ( nombre, opcional ), gimnasios ( nombre ),
        series_realizadas ( orden, kg, reps, completada, tipo, ejercicio_sustituto_id,
          rutina_ejercicios ( orden ), ejercicio:ejercicios!series_realizadas_ejercicio_fk ( nombre, grupo_muscular ) )`
     )
@@ -191,6 +194,7 @@ export async function resolverProgresoEntreno(
     expres: !!s.expres,
     fin: s.fecha_fin ?? null,
     nota: s.notas_cliente?.trim() || null,
+    gimnasio: s.gimnasios?.nombre ?? null,
     opcional: !!s.rutina_dias?.opcional,
     records: recordsDe.get(s.id) ?? [],
     ejercicios: resumenEjercicios(s.series_realizadas ?? []),

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { aGimnasio } from "@/lib/gimnasios";
 import { crearClienteServidor } from "@/lib/supabase/servidor";
 import { componerCarga, componerReps, componerRir, textoRepsRealizadas } from "@/lib/rutinas";
 import SesionEnCurso, {
@@ -63,6 +64,8 @@ interface FilaSerieRealizada {
 interface FilaSesionPrevia {
   fecha_inicio: string;
   fecha_fin: string | null;
+  gimnasio_id?: string | null;
+  gimnasios?: { nombre: string } | null;
   rutina_dias: { nombre: string; rutina_id: string } | null;
   series_realizadas: FilaSerieRealizada[];
 }
@@ -95,7 +98,7 @@ export default async function PaginaSesionPresencial({
     supabase
       .from("sesiones")
       .select(
-        `fecha_inicio, fecha_fin, rutina_dias ( nombre, rutina_id ),
+        `fecha_inicio, fecha_fin, gimnasio_id, gimnasios ( nombre ), rutina_dias ( nombre, rutina_id ),
          series_realizadas ( *,
            rutina_ejercicios ( ejercicio_id,
              series_prescritas ( orden, tipo, kg, reps, rir, reps_max, tecnica, carga_texto ) ) )`
@@ -141,7 +144,7 @@ export default async function PaginaSesionPresencial({
       porEjercicio.set(ejercicioId, lista);
     }
     for (const [ejercicioId, series] of porEjercicio) {
-      if ((historial.get(ejercicioId)?.length ?? 0) >= 5) continue;
+      if ((historial.get(ejercicioId)?.length ?? 0) >= 10) continue;
       const items: UltimaSerieItem[] = series
         .sort((a, b) => a.orden - b.orden)
         .map((s) => {
@@ -171,6 +174,8 @@ export default async function PaginaSesionPresencial({
         {
           fecha: fechaCortaSesion(sesion.fecha_inicio),
           cuando: cuandoFue(sesion.fecha_inicio, ahora),
+          gimnasioId: sesion.gimnasio_id ?? null,
+          gimnasio: sesion.gimnasios?.nombre ?? null,
           items,
           mejorKg: kgs.length ? Math.max(...kgs) : null,
         },
@@ -263,8 +268,20 @@ export default async function PaginaSesionPresencial({
         })),
     }));
 
+  /* Los gimnasios del cliente: en la presencial también se elige dónde */
+  const { data: filasGym } = await supabase
+    .from("gimnasios")
+    .select("id, nombre, agujeros")
+    .eq("cliente_id", id)
+    .order("orden")
+    .order("creado_en");
+  const gimnasios = (filasGym ?? []).map(aGimnasio);
+  const ultimoGym = ((previas ?? []) as unknown as FilaSesionPrevia[]).find((s) => s.gimnasio_id)?.gimnasio_id ?? null;
+
   return (
     <SesionEnCurso
+      gimnasios={gimnasios}
+      gimnasioInicial={gimnasios.some((g) => g.id === ultimoGym) ? ultimoGym : (gimnasios[0]?.id ?? null)}
       pesoKg={ultimoPeso?.peso ? Number(ultimoPeso.peso) : null}
       clienteId={id}
       diaId={dia.id}

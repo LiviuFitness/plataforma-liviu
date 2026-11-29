@@ -96,7 +96,8 @@ export default function MiRutina({
 
       {notas && (
         <div className="banner !mb-3">
-          <span>{notas}</span>
+          {/* Respeta los saltos de línea de las notas (vienen así del Excel) */}
+          <span className="whitespace-pre-line">{notas}</span>
         </div>
       )}
 

@@ -57,6 +57,8 @@ import type { VezEjercicio } from "@/lib/historialEjercicio";
 import { admiteExpres, duracionEstimada, versionExpres } from "@/lib/expres";
 import { encolar, subirSesion, type SesionParaSubir } from "@/lib/subirSesion";
 import Switch from "@/componentes/Switch";
+import { agujeroDe, gradosBanco, type Gimnasio } from "@/lib/gimnasios";
+import { HojaAgujero, PastillaBanco, SelectorGimnasio } from "@/componentes/GimnasioSesion";
 
 export interface SerieSesion {
   tipo: TipoSerie;
@@ -128,6 +130,19 @@ interface AutosaveSesion {
   ejercicios: EjercicioSesion[];
   descansoAcumuladoSeg?: number;
   expres?: boolean;
+  gimnasioId?: string | null;
+}
+
+/** Con gimnasio elegido, la referencia ("Hace 4 días", kg en gris) sale
+ * de las veces que hizo el ejercicio en ESE gimnasio: las máquinas de
+ * otro no se parecen. Si allí aún no lo ha hecho, se queda la general. */
+function referenciasDelGimnasio(ejs: EjercicioSesion[], gimnasioId: string | null): EjercicioSesion[] {
+  return ejs.map((e) => {
+    const todas = e.historial ?? [];
+    const delGym = gimnasioId ? todas.filter((v) => v.gimnasioId === gimnasioId) : [];
+    if (delGym.length === 0) return { ...e, historial: todas.slice(0, 5) };
+    return { ...e, historial: delGym.slice(0, 5), anterior: delGym[0].items };
+  });
 }
 
 function claveAutosave(clienteId: string, diaId: string) {
@@ -429,6 +444,9 @@ export default function SesionEnCurso({
   conIA = false,
   visibleComunidad,
   pesoKg = null,
+  gimnasios = [],
+  gimnasioInicial = null,
+  avisoDescanso = false,
 }: {
   clienteId: string;
   diaId: string;
@@ -457,6 +475,12 @@ export default function SesionEnCurso({
   visibleComunidad?: boolean;
   /** Último peso del cliente, para estimar las kcal del entreno */
   pesoKg?: number | null;
+  /** Sus gimnasios (kilos de referencia y agujeros del banco por gimnasio) */
+  gimnasios?: Gimnasio[];
+  /** El de su último entreno: sale marcado */
+  gimnasioInicial?: string | null;
+  /** Avisar del fin del descanso si bloquea el móvil (solo el cliente) */
+  avisoDescanso?: boolean;
 }) {
   const router = useRouter();
   const [ejercicios, setEjercicios] = useState(ejerciciosIniciales);
@@ -499,6 +523,11 @@ export default function SesionEnCurso({
   const [kcalReloj, setKcalReloj] = useState("");
   /* Notas propias editadas en esta sesión (ejercicioId → texto) */
   const [notasEditadas, setNotasEditadas] = useState<Record<string, { texto: string; fija: boolean } | null>>({});
+  /* Gimnasio de hoy y los suyos (se pueden añadir y apuntar agujeros aquí) */
+  const [listaGym, setListaGym] = useState<Gimnasio[]>(gimnasios);
+  const [gimnasioId, setGimnasioId] = useState<string | null>(gimnasioInicial);
+  const [bancoPara, setBancoPara] = useState<number | null>(null);
+  const gymActual = listaGym.find((g) => g.id === gimnasioId) ?? null;
 
   /* Pantalla fija (Wake Lock): opcional, apagada por defecto. Cada uno
    * decide: hay quien entrena con el móvil bloqueado y quien lo quiere
@@ -563,7 +592,8 @@ export default function SesionEnCurso({
   const gruposRefs = useRef<Record<number, HTMLElement | null>>({});
 
   function empezarEntreno() {
-    if (expres) setEjercicios(versionExpres(ejerciciosIniciales).ejercicios);
+    const base = expres ? versionExpres(ejerciciosIniciales).ejercicios : ejerciciosIniciales;
+    setEjercicios(referenciasDelGimnasio(base, gimnasioId));
     setInicio(Date.now());
     setFase("entrenando");
   }
@@ -637,6 +667,7 @@ export default function SesionEnCurso({
       setNota(guardado.nota);
       setDescansoAcumuladoSeg(guardado.descansoAcumuladoSeg ?? 0);
       setExpres(!!guardado.expres);
+      if (guardado.gimnasioId !== undefined) setGimnasioId(guardado.gimnasioId);
       /* eslint-enable react-hooks/set-state-in-effect */
     }
     hidratado.current = true;
@@ -650,9 +681,9 @@ export default function SesionEnCurso({
     if (!hidratado.current || fase === "previo") return;
     localStorage.setItem(
       claveAutosave(clienteId, diaId),
-      JSON.stringify({ fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres })
+      JSON.stringify({ fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId })
     );
-  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres]);
+  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId]);
 
   /* Reloj: tiempo de sesión y cuenta atrás del descanso */
   useEffect(() => {
@@ -835,6 +866,102 @@ export default function SesionEnCurso({
     const siguiente = ejercicios[ei + 1];
     return !siguiente || siguiente.grupoSuperserie !== actual.grupoSuperserie;
   }
+
+  /* --- Gimnasios: crear uno y apuntar el agujero del banco --- */
+  async function crearGimnasio(nombre: string): Promise<boolean> {
+    const { data, error: e } = await crearClienteNavegador()
+      .from("gimnasios")
+      .insert({ cliente_id: clienteId, nombre, orden: listaGym.length })
+      .select("id, nombre")
+      .single();
+    if (e || !data) return false;
+    setListaGym((l) => [...l, { id: data.id as string, nombre: data.nombre as string, agujeros: {} }]);
+    setGimnasioId(data.id as string);
+    return true;
+  }
+
+  async function guardarAgujero(grados: number, agujero: number) {
+    setBancoPara(null);
+    const supabase = crearClienteNavegador();
+    if (gymActual) {
+      const agujeros = { ...gymActual.agujeros, [String(grados)]: agujero };
+      const antes = listaGym;
+      setListaGym((l) => l.map((g) => (g.id === gymActual.id ? { ...g, agujeros } : g)));
+      const { error: e } = await supabase.from("gimnasios").update({ agujeros }).eq("id", gymActual.id);
+      if (e) setListaGym(antes);
+      return;
+    }
+    /* Aún sin gimnasio: se crea uno con este primer agujero */
+    const { data } = await supabase
+      .from("gimnasios")
+      .insert({ cliente_id: clienteId, nombre: "Mi gimnasio", agujeros: { [String(grados)]: agujero } })
+      .select("id, nombre, agujeros")
+      .single();
+    if (data) {
+      setListaGym((l) => [...l, { id: data.id as string, nombre: data.nombre as string, agujeros: { [String(grados)]: agujero } }]);
+      setGimnasioId(data.id as string);
+    }
+  }
+
+  /* --- Aviso de fin de descanso con el móvil bloqueado ---
+   * Con la app abierta ya pita y vibra. Si se bloquea el móvil a mitad
+   * del descanso, se le pide al servidor que avise al terminar (y 30 s
+   * antes); si vuelve a la app antes, se cancela. Así no llega nunca un
+   * aviso con la app delante. */
+  const descansoProgramado = useRef(false);
+  function textoSiguienteSerie(): { cuerpo: string; corto: string } {
+    for (const e of ejercicios) {
+      const si = e.series.findIndex((x) => !x.completada);
+      if (si === -1) continue;
+      const serie = e.series[si];
+      const kg = serie.kgPrescrito || kgSugeridoDe(e, si);
+      const reps = serie.repsPrescrito;
+      const g = gradosBanco(e.nombre);
+      const agujero = g !== null ? agujeroDe(gymActual, g) : null;
+      const carga = kg && reps ? `: ${kg} kg × ${reps}` : reps ? `: ${reps} reps` : "";
+      return {
+        cuerpo: `A por la serie ${si + 1} de ${e.nombre}${carga}${agujero !== null ? ` · Banco agujero ${agujero}` : ""} 💪`,
+        corto: `la serie ${si + 1} de ${e.nombre}`,
+      };
+    }
+    return { cuerpo: "Era la última serie: vuelve para terminar el entreno 🔥", corto: "terminar el entreno" };
+  }
+  useEffect(() => {
+    if (!avisoDescanso || !descanso) return;
+    descansoProgramado.current = false;
+    const siguiente = textoSiguienteSerie();
+    const llamar = (cuerpo: Record<string, unknown>) => {
+      void fetch("/api/avisos/descanso", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cuerpo),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    const alCambiar = () => {
+      if (document.visibilityState === "hidden") {
+        const seg = Math.round((descanso.fin - Date.now()) / 1000);
+        if (seg >= 8) {
+          descansoProgramado.current = true;
+          llamar({ segundos: seg, cuerpo: siguiente.cuerpo, proxima: siguiente.corto, url: `/sesion/${diaId}` });
+        }
+      } else if (descansoProgramado.current) {
+        descansoProgramado.current = false;
+        llamar({ cancelar: true });
+      }
+    };
+    document.addEventListener("visibilitychange", alCambiar);
+    return () => {
+      document.removeEventListener("visibilitychange", alCambiar);
+      /* Saltado o cambiado con la app delante: el aviso ya no vale */
+      if (descansoProgramado.current && document.visibilityState === "visible") {
+        descansoProgramado.current = false;
+        llamar({ cancelar: true });
+      }
+    };
+    // Solo al empezar o cambiar un descanso: el texto se fija en ese momento
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [descanso, avisoDescanso]);
 
   const totalSeries = ejercicios.reduce((a, e) => a + e.series.length, 0);
   const completadas = ejercicios.reduce(
@@ -1040,6 +1167,7 @@ export default function SesionEnCurso({
         ...(kcalSesion() ?? {}),
         /* Solo si lo es: así una sesión normal se guarda igual que antes */
         ...(expres ? { expres: true } : {}),
+        ...(gimnasioId ? { gimnasio_id: gimnasioId } : {}),
       },
       series: ejercicios.flatMap((e) =>
         e.series.map((s, j) => {
@@ -1158,6 +1286,10 @@ export default function SesionEnCurso({
           )}{" "}
           series efectivas
         </div>
+
+        {listaGym.length > 0 && (
+          <SelectorGimnasio gimnasios={listaGym} elegido={gimnasioId} onElegir={setGimnasioId} onCrear={crearGimnasio} />
+        )}
 
         <section className="tarjeta">
           <div className="titulo-tarjeta">¿CÓMO LLEGAS HOY?</div>
@@ -1627,6 +1759,15 @@ export default function SesionEnCurso({
                             <span className="min-w-0 break-words">{notaDe(ex)}</span>
                           </button>
                         )}
+                        {(() => {
+                          const grados = gradosBanco(ex.nombre);
+                          if (grados === null) return null;
+                          return (
+                            <div>
+                              <PastillaBanco grados={grados} agujero={agujeroDe(gymActual, grados)} onTocar={() => setBancoPara(grados)} />
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0 pt-1">
@@ -1662,7 +1803,10 @@ export default function SesionEnCurso({
                     >
                       <History size={14} className="text-acento shrink-0" />
                       <span className="flex-1 min-w-0 inline-flex flex-wrap items-center gap-x-1">
-                        <span className="text-texto-2 first-letter:uppercase">{ex.historial[0].cuando}:</span>
+                        <span className="text-texto-2 first-letter:uppercase">
+                          {ex.historial[0].cuando}
+                          {ex.historial[0].gimnasio ? ` en ${ex.historial[0].gimnasio}` : ""}:
+                        </span>
                         {ex.historial[0].items.map((it, i) => (
                           <span key={i} className="inline-flex items-center gap-0.5 font-bold tabular-nums text-white">
                             {it.texto}
@@ -1833,6 +1977,16 @@ export default function SesionEnCurso({
           </section>
         );
       })}
+
+      {bancoPara !== null && (
+        <HojaAgujero
+          grados={bancoPara}
+          nombreGimnasio={gymActual?.nombre ?? null}
+          actual={agujeroDe(gymActual, bancoPara)}
+          onCerrar={() => setBancoPara(null)}
+          onGuardar={(n) => void guardarAgujero(bancoPara, n)}
+        />
+      )}
 
       {historialPara !== null && ejercicios[historialPara] && (
         <HojaHistorialEjercicio

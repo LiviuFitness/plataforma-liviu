@@ -9,6 +9,9 @@ export interface VezEjercicio {
   items: UltimaSerieItem[];
   /** Mejor kg de ese día (series efectivas), para la gráfica */
   mejorKg: number | null;
+  /** Dónde se hizo: los kilos de referencia salen del mismo gimnasio */
+  gimnasioId?: string | null;
+  gimnasio?: string | null;
 }
 
 const madrid = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
