@@ -2,6 +2,7 @@ import {
   componerCarga,
   componerReps,
   componerRir,
+  esRir,
   parsearCarga,
   parsearReps,
   parsearRir,
@@ -88,6 +89,6 @@ export function describirSerie(s: SerieUI): string {
   const partes: string[] = [];
   if (s.kg) partes.push(/^\d/.test(s.kg) && !/[a-z]/i.test(s.kg) ? `${s.kg.replace(".", ",")} kg` : s.kg);
   if (s.reps) partes.push(s.reps);
-  if (s.rir) partes.push(/^\d+$/.test(s.rir) ? `RIR ${s.rir}` : s.rir);
+  if (s.rir) partes.push(esRir(s.rir) ? `RIR ${s.rir}` : s.rir);
   return partes.join(" · ") || "sin pautar";
 }

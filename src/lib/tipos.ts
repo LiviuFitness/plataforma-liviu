@@ -234,6 +234,9 @@ export interface Dieta {
   gras_obj: number;
   activa: boolean;
   tipo: "entreno" | "descanso";
+  /** Dieta 01, 02… (como sus pestañas Dieta_XX) */
+  numero?: number | null;
+  motivo?: string | null;
   dieta_comidas?: DietaComida[];
 }
 
@@ -274,6 +277,8 @@ export interface RutinaUI {
   id: string;
   nombre: string;
   notas: string | null;
+  /** Objetivo del mesociclo (cabecera de su Excel) */
+  objetivo?: string | null;
   semana_actual: number;
   dias: DiaUI[];
 }
@@ -335,3 +340,26 @@ export const GRUPOS_MUSCULARES = [
   "Aductores",
   "Gemelos",
 ];
+
+/** Una dieta del cliente en su historial (Dieta 01, 02… como sus pestañas) */
+export interface DietaHistorial {
+  id: string;
+  numero: number | null;
+  tipo: "entreno" | "descanso";
+  kcal_obj: number;
+  prot_obj: number;
+  carb_obj: number;
+  gras_obj: number;
+  activa: boolean;
+  creada_en: string;
+  motivo: string | null;
+}
+
+/** Suplemento pautado al cliente: pasa solo a cada dieta nueva */
+export interface Suplemento {
+  id: string;
+  cliente_id: string;
+  nombre: string;
+  pauta: string | null;
+  orden: number;
+}

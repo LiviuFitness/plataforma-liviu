@@ -43,8 +43,22 @@ interface FilaDia {
 export async function copiarRutina(
   supabase: Supabase,
   rutinaId: string,
-  destino: { nombre: string; cliente_id: string | null; es_plantilla: boolean; activa: boolean },
+  destino: {
+    nombre: string;
+    cliente_id: string | null;
+    es_plantilla: boolean;
+    activa: boolean;
+    /* Cabecera del mesociclo (si no, la del original) */
+    notas?: string | null;
+    objetivo?: string | null;
+    /** Mesociclo que espera a que termine este otro */
+    empieza_tras?: string | null;
+  },
   opciones: {
+    /** Ejercicios que se cambian por otro (`${orden del día}:${ejercicio_id}`
+     * → ejercicio nuevo). Conserva la pauta (series, reps, RIR) pero no
+     * los kilos ni las notas, que eran del ejercicio de antes. */
+    cambiarEjercicio?: Map<string, string>;
     /** Semana en la que empieza la copia (por defecto, la del original) */
     semanaInicial?: number;
     /** Factor por el que multiplicar los kg pautados de cada ejercicio
@@ -68,7 +82,7 @@ export async function copiarRutina(
     .from("rutinas")
     .insert({
       ...destino,
-      notas: origen.notas,
+      notas: destino.notas !== undefined ? destino.notas : origen.notas,
       /* Una plantilla empieza siempre por la semana 1 */
       semana_actual: opciones.semanaInicial ?? (destino.es_plantilla ? 1 : origen.semana_actual),
     })
@@ -111,19 +125,19 @@ export async function copiarRutina(
     (d.rutina_ejercicios ?? [])
       .slice()
       .sort((a, b) => a.orden - b.orden)
-      .map((e, i) => ({ dia: idsDias[di], e, i }))
+      .map((e, i) => ({ dia: idsDias[di], e, i, nuevo: opciones.cambiarEjercicio?.get(`${d.orden}:${e.ejercicio_id}`) ?? null }))
   );
   if (ejercicios.length === 0) return nueva.id;
 
   const { data: ejNuevos, error: e3 } = await supabase
     .from("rutina_ejercicios")
     .insert(
-      ejercicios.map(({ dia, e, i }) => ({
+      ejercicios.map(({ dia, e, i, nuevo }) => ({
         dia_id: dia,
-        ejercicio_id: e.ejercicio_id,
+        ejercicio_id: nuevo ?? e.ejercicio_id,
         orden: i,
         descanso_seg: e.descanso_seg,
-        notas: e.notas,
+        notas: nuevo ? null : e.notas,
         grupo_superserie: e.grupo_superserie,
       }))
     )
@@ -131,8 +145,9 @@ export async function copiarRutina(
   if (e3 || !ejNuevos) return deshacer();
   const idEj = new Map(ejNuevos.map((e) => [`${e.dia_id}:${e.orden}`, e.id as string]));
 
-  const series = ejercicios.flatMap(({ dia, e, i }) =>
+  const series = ejercicios.flatMap(({ dia, e, i, nuevo }) =>
     (e.series_prescritas ?? []).map((s) => {
+      if (nuevo) return { ...s, kg: null, carga_texto: null, rutina_ejercicio_id: idEj.get(`${dia}:${i}`)! };
       const f = opciones.factorKg?.get(e.ejercicio_id);
       /* Kilos redondeados al medio kilo */
       const kg = f && s.kg !== null ? Math.round(Number(s.kg) * f * 2) / 2 : s.kg;
@@ -151,21 +166,35 @@ interface FilaComida {
   nombre: string;
   descripcion_libre: string | null;
   nombre_b: string | null;
-  dieta_comida_alimentos: { alimento_id: string; gramos: number; orden: number; opcion: number }[];
+  dieta_comida_alimentos: { id: string; alimento_id: string; gramos: number; orden: number; opcion: number }[];
 }
 
 /** Copia una dieta con sus comidas y alimentos. Devuelve el id nuevo. */
 export async function copiarDieta(
   supabase: Supabase,
   dietaId: string,
-  destino: { nombre: string; cliente_id: string | null; es_plantilla: boolean; activa: boolean }
+  destino: {
+    nombre: string | null;
+    cliente_id: string | null;
+    es_plantilla: boolean;
+    activa: boolean;
+    /** Dieta 01, 02… y por qué se hizo (ajuste de su dieta) */
+    numero?: number;
+    motivo?: string | null;
+  },
+  opciones: {
+    /** Gramos nuevos por id de alimento de la dieta de origen (ajuste) */
+    gramos?: Map<string, number>;
+    /** Objetivos nuevos (si no, los de la de origen) */
+    objetivos?: { kcal_obj: number; prot_obj: number; carb_obj: number; gras_obj: number };
+  } = {}
 ): Promise<string | null> {
   const { data: origen, error } = await supabase
     .from("dietas")
     .select(
       `kcal_obj, prot_obj, carb_obj, gras_obj, tipo,
        dieta_comidas ( orden, nombre, descripcion_libre, nombre_b,
-         dieta_comida_alimentos ( alimento_id, gramos, orden, opcion ) )`
+         dieta_comida_alimentos ( id, alimento_id, gramos, orden, opcion ) )`
     )
     .eq("id", dietaId)
     .maybeSingle();
@@ -179,6 +208,7 @@ export async function copiarDieta(
       prot_obj: origen.prot_obj,
       carb_obj: origen.carb_obj,
       gras_obj: origen.gras_obj,
+      ...opciones.objetivos,
       tipo: origen.tipo,
     })
     .select("id")
@@ -213,7 +243,7 @@ export async function copiarDieta(
     (c.dieta_comida_alimentos ?? []).map((a) => ({
       comida_id: idComida.get(i)!,
       alimento_id: a.alimento_id,
-      gramos: a.gramos,
+      gramos: opciones.gramos?.get(a.id) ?? a.gramos,
       orden: a.orden,
       opcion: a.opcion ?? 0,
     }))

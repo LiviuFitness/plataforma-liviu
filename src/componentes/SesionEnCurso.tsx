@@ -12,6 +12,7 @@ import {
   parsearReps,
   parsearRepsRealizadas,
   parsearRir,
+  esRir,
 } from "@/lib/rutinas";
 import { desbloquear, pitarDescansoTerminado, pitarRecord } from "@/lib/sonido";
 import { INFO_TIPO_SERIE, type TipoSerie } from "@/lib/tipos";
@@ -213,7 +214,7 @@ function FilaSerie({
   const info = INFO_TIPO_SERIE[serie.tipo];
   const referenciaRir = (serie.rir || serie.rirPrescrito).trim();
   const hayRir = referenciaRir !== "";
-  const esTecnica = hayRir && !/^\d+$/.test(referenciaRir);
+  const esTecnica = hayRir && !esRir(referenciaRir);
   const evaluacion = evaluarSerieSesion(serie);
   // "Efectiva" es la inmensa mayoría de las series — su barra de color
   // se atenúa mucho para no competir con nada; calentamiento/dropset/

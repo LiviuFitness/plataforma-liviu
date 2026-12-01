@@ -7,7 +7,7 @@ import {
   type ComidaEstructurada,
 } from "@/lib/dietas";
 import type { Dieta } from "@/lib/tipos";
-import { ChevronRight, ShoppingCart, UtensilsCrossed } from "lucide-react";
+import { ChevronRight, Pill, ShoppingCart, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
 import VistaDietas, { type PlanDieta } from "./VistaDietas";
 import PreferenciasAlimentos from "./PreferenciasAlimentos";
@@ -85,7 +85,7 @@ export default async function PaginaMiDieta() {
   /* Comidas marcadas hoy (fecha de Madrid: de madrugada sigue siendo
    * el día en que se cena, no el siguiente del servidor en UTC) */
   const hoyMadrid = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
-  const [{ data: catalogo }, { data: exclusiones }, { data: hechasHoy }, { data: ultimoAjuste }] = await Promise.all([
+  const [{ data: catalogo }, { data: exclusiones }, { data: hechasHoy }, { data: ultimoAjuste }, { data: suplementos }] = await Promise.all([
     supabase
       .from("alimentos")
       .select("id, nombre, kcal_100, prot_100, carb_100, gras_100, fibra_100, categoria")
@@ -106,6 +106,8 @@ export default async function PaginaMiDieta() {
       .order("creado_en", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    /* Sus suplementos (si la tabla aún no existe, sale sin ellos) */
+    supabase.from("suplementos").select("id, nombre, pauta").eq("cliente_id", user.id).order("orden").order("creado_en"),
   ]);
 
   return (
@@ -161,6 +163,22 @@ export default async function PaginaMiDieta() {
               hechas: (hechasHoy ?? []).map((h) => h.comida as string),
             }}
           />
+        </>
+      )}
+
+      {(suplementos ?? []).length > 0 && (
+        <>
+          <div className="titulo-seccion flex items-center gap-2 mt-6">
+            <Pill size={16} className="text-acento" /> Tus suplementos
+          </div>
+          <section className="tarjeta !py-1">
+            {(suplementos ?? []).map((s) => (
+              <div key={s.id as string} className="py-2.5 border-b border-borde last:border-0">
+                <div className="text-[14px] font-semibold break-words">{s.nombre as string}</div>
+                {s.pauta && <div className="text-atenuado text-[12.5px] break-words">{s.pauta as string}</div>}
+              </div>
+            ))}
+          </section>
         </>
       )}
 

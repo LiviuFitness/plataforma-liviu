@@ -24,13 +24,23 @@ export default function RutinaConIA({
   clienteId,
   nombreCliente,
   rutinaActivaId,
+  abierto: abiertoFuera,
+  onAbierto,
+  sinBoton = false,
 }: {
   clienteId: string;
   nombreCliente: string;
   rutinaActivaId: string | null;
+  /** Abierto desde fuera (el paso 1 de «Nuevo mesociclo») */
+  abierto?: boolean;
+  onAbierto?: (v: boolean) => void;
+  /** Sin su botón propio: solo se abre desde fuera */
+  sinBoton?: boolean;
 }) {
   const router = useRouter();
-  const [abierto, setAbierto] = useState(false);
+  const [abiertoPropio, setAbiertoPropio] = useState(false);
+  const abierto = abiertoFuera ?? abiertoPropio;
+  const setAbierto = onAbierto ?? setAbiertoPropio;
   const [dias, setDias] = useState(4);
   const [division, setDivision] = useState(DIVISIONES[0]);
   const [musculos, setMusculos] = useState<Record<string, Peso>>({});
@@ -154,7 +164,7 @@ export default function RutinaConIA({
 
   return (
     <>
-      <button
+      {!sinBoton && <button
         className="w-full flex items-center gap-3 rounded-[12px] px-3.5 py-3 mb-3 text-left cursor-pointer anim-pulsable border bg-panel border-borde"
         onClick={() => setAbierto(true)}
       >
@@ -164,7 +174,7 @@ export default function RutinaConIA({
           <span className="block text-atenuado text-[12px]">Opcional · te prepara un borrador con tus ejercicios</span>
         </span>
         <ChevronRight size={16} className="text-atenuado shrink-0" />
-      </button>
+      </button>}
 
       {abierto && (
         <div

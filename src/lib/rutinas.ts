@@ -2,7 +2,7 @@ import type { DiaUI, RutinaUI, SerieUI, TipoSerie } from "./tipos";
 
 /* Forma de la fila anidada que devuelve Supabase al pedir una rutina completa */
 export const SELECT_RUTINA_COMPLETA = `
-  id, nombre, notas, semana_actual,
+  id, nombre, notas, objetivo, semana_actual,
   rutina_dias (
     id, orden, nombre, semana, opcional,
     rutina_ejercicios (
@@ -47,6 +47,7 @@ export interface FilaRutina {
   id: string;
   nombre: string;
   notas: string | null;
+  objetivo?: string | null;
   semana_actual: number;
   rutina_dias: FilaDia[];
 }
@@ -91,15 +92,32 @@ export function componerCarga(kg: number | null, carga_texto: string | null): st
   return carga_texto ?? "";
 }
 
-/** "2" → {rir: 2} · "P+ISO HOLD" → {tecnica: "P+ISO HOLD"} */
+/** RIR en rango, como en su Excel: "1-2" → [1, 2] · "1-0" → [1, 0] */
+export function rangoRir(texto: string | null | undefined): [number, number] | null {
+  const m = (texto ?? "").trim().match(/^(\d+)\s*[-–]\s*(\d+)$/);
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+
+/** ¿Es un RIR (número o rango) y no una técnica ("P+ISO HOLD", "Myo")? */
+export function esRir(texto: string | null | undefined): boolean {
+  const t = (texto ?? "").trim();
+  return /^\d+$/.test(t) || rangoRir(t) !== null;
+}
+
+/** "2" → {rir: 2} · "1-2" → {rir: 1, tecnica: "1-2"} (RIR en rango: en
+ * rir va el más cercano al fallo y el rango tal cual lo escribió) ·
+ * "P+ISO HOLD" → {tecnica: "P+ISO HOLD"} */
 export function parsearRir(texto: string): { rir: number | null; tecnica: string | null } {
   const limpio = texto.trim();
   if (limpio === "" || limpio === "—" || limpio === "-") return { rir: null, tecnica: null };
   if (/^\d+$/.test(limpio)) return { rir: Number(limpio), tecnica: null };
+  const rango = rangoRir(limpio);
+  if (rango) return { rir: Math.min(...rango), tecnica: `${rango[0]}-${rango[1]}` };
   return { rir: null, tecnica: limpio };
 }
 
 export function componerRir(rir: number | null, tecnica: string | null): string {
+  if (tecnica && rangoRir(tecnica)) return tecnica;
   if (rir !== null) return String(rir);
   return tecnica ?? "";
 }
@@ -190,6 +208,7 @@ export function aRutinaUI(fila: FilaRutina): RutinaUI {
     id: fila.id,
     nombre: fila.nombre,
     notas: fila.notas,
+    objetivo: fila.objetivo ?? null,
     semana_actual: fila.semana_actual ?? 1,
     dias,
   };

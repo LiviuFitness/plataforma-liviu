@@ -10,6 +10,7 @@ import FichaCliente from "./FichaCliente";
 import type {
   Alerta,
   Dieta,
+  DietaHistorial,
   Ejercicio,
   Habito,
   HabitoRegistro,
@@ -19,6 +20,7 @@ import type {
   RespuestaAltaConPregunta,
   RespuestaRevisionConPregunta,
   RevisionKcal,
+  Suplemento,
 } from "@/lib/tipos";
 import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 
@@ -75,6 +77,9 @@ export default async function PaginaFichaCliente({
     { data: notas },
     { data: guias },
     { data: comidasHechas },
+    { data: mesoPreparado },
+    { data: historialDietas },
+    { data: suplementos },
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", id).maybeSingle(),
     supabase
@@ -190,6 +195,24 @@ export default async function PaginaFichaCliente({
       .select("fecha")
       .eq("cliente_id", id)
       .gte("fecha", new Date(new Date().setDate(new Date().getDate() - 14)).toLocaleDateString("sv-SE")),
+    /* Mesociclo preparado que empieza al terminar el actual */
+    supabase
+      .from("rutinas")
+      .select("id, nombre")
+      .eq("cliente_id", id)
+      .eq("activa", false)
+      .not("empieza_tras", "is", null)
+      .order("creada_en", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    /* Dieta 01, 02, 03… (como sus pestañas del Excel) */
+    supabase
+      .from("dietas")
+      .select("id, numero, tipo, kcal_obj, prot_obj, carb_obj, gras_obj, activa, creada_en, motivo")
+      .eq("cliente_id", id)
+      .eq("es_plantilla", false)
+      .order("creada_en", { ascending: false }),
+    supabase.from("suplementos").select("id, cliente_id, nombre, pauta, orden").eq("cliente_id", id).order("orden").order("creado_en"),
   ]);
 
   if (!perfil) notFound();
@@ -262,6 +285,9 @@ export default async function PaginaFichaCliente({
       respuestasRapidas={(respuestasRapidas ?? []).map((r) => r.texto as string)}
       notas={(notas ?? []) as NotaCliente[]}
       guias={(guias ?? []) as { id: string; titulo: string }[]}
+      mesoPreparado={(mesoPreparado as { id: string; nombre: string } | null) ?? null}
+      historialDietas={(historialDietas ?? []) as DietaHistorial[]}
+      suplementos={(suplementos ?? []) as Suplemento[]}
       adherenciaDieta={adherenciaDieta(
         (comidasHechas ?? []) as { fecha: string }[],
         ((dieta?.dieta_comidas ?? []) as unknown[]).length,

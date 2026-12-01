@@ -1,6 +1,6 @@
 import { cargarContextoCliente } from "@/lib/contextoIA";
 import { ERROR_IA, pedirIA, soloEntrenador } from "@/lib/ia";
-import { aRutinaUI, SELECT_RUTINA_COMPLETA, type FilaRutina } from "@/lib/rutinas";
+import { aRutinaUI, esRir, SELECT_RUTINA_COMPLETA, type FilaRutina } from "@/lib/rutinas";
 import type { BorradorRutinaIA, SerieRutinaIA } from "@/lib/iaTipos";
 import type { RutinaUI } from "@/lib/tipos";
 
@@ -86,7 +86,7 @@ function textoRutina(r: RutinaUI): string {
               `- ${e.nombre}: ` +
               e.series
                 .filter((s) => s.tipo !== "calentamiento")
-                .map((s) => `${s.reps || "?"}${/^\d+$/.test(s.rir) ? ` RIR ${s.rir}` : s.rir ? ` ${s.rir}` : ""}`)
+                .map((s) => `${s.reps || "?"}${esRir(s.rir) ?` RIR ${s.rir}` : s.rir ? ` ${s.rir}` : ""}`)
                 .join(" · ")
           )
           .join("\n")

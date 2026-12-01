@@ -135,6 +135,7 @@ export default function HojaMesociclo({
             <span className="text-atenuado"> de {total}</span>
           </div>
         </div>
+        {rutina.objetivo && <div className="text-atenuado text-[12.5px] leading-snug break-words">{rutina.objetivo}</div>}
         <div className="mt-2">
           <BarraMesociclo semana={semana} total={total} />
         </div>

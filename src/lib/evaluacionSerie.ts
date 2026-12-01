@@ -1,4 +1,4 @@
-import { parsearReps, parsearRepsRealizadas, parsearRir } from "./rutinas";
+import { parsearReps, parsearRepsRealizadas, parsearRir, rangoRir } from "./rutinas";
 import type { TipoSerie } from "./tipos";
 
 export type EstadoEvaluacion = "cumplido" | "superado" | "no_alcanzado";
@@ -77,7 +77,18 @@ export function evaluarSerieSesion(serie: {
   return evaluarSerie({
     repsPrescrito: parsearReps(serie.repsPrescrito),
     repsRealizado: parsearRepsRealizadas(serie.reps),
-    rirPrescrito: parsearRir(serie.rirPrescrito).rir,
+    rirPrescrito: rirObjetivo(serie.rirPrescrito, parsearRir(serie.rir).rir),
     rirRealizado: parsearRir(serie.rir).rir,
   });
+}
+
+/** RIR pautado con el que comparar: en un rango ("1-2"), cualquier valor
+ * dentro cumple; fuera, se compara con el extremo más cercano. */
+function rirObjetivo(prescrito: string, realizado: number | null): number | null {
+  const rango = rangoRir(prescrito);
+  if (!rango) return parsearRir(prescrito).rir;
+  const lo = Math.min(...rango);
+  const hi = Math.max(...rango);
+  if (realizado === null) return lo;
+  return Math.min(hi, Math.max(lo, realizado));
 }

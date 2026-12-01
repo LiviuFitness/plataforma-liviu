@@ -10,6 +10,9 @@ import EditorDieta from "@/componentes/EditorDieta";
 import TabResumen from "./TabResumen";
 import TabProgreso from "./TabProgreso";
 import HistorialAjustes from "./HistorialAjustes";
+import AjusteRapidoDieta from "./AjusteRapidoDieta";
+import HistorialDietas from "./HistorialDietas";
+import SuplementosCliente from "./SuplementosCliente";
 import AccesoApp from "./AccesoApp";
 import { esSinAcceso } from "@/lib/accesoClientes";
 import RutinaConIA from "@/componentes/RutinaConIA";
@@ -27,6 +30,7 @@ import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 import type {
   Alerta,
   Dieta,
+  DietaHistorial,
   Ejercicio,
   EntradaFotosProgreso,
   Habito,
@@ -38,6 +42,7 @@ import type {
   RespuestaRevisionConPregunta,
   RevisionKcal,
   RutinaUI,
+  Suplemento,
 } from "@/lib/tipos";
 
 export type Vista = "entreno" | "dieta" | "progreso" | "chat";
@@ -99,7 +104,15 @@ export default function FichaCliente({
   notas,
   guias,
   adherenciaDieta,
+  mesoPreparado = null,
+  historialDietas = [],
+  suplementos = [],
 }: {
+  /** Mesociclo preparado que espera a que termine el actual */
+  mesoPreparado?: { id: string; nombre: string } | null;
+  /** Todas sus dietas (Dieta 01, 02…), para el historial */
+  historialDietas?: DietaHistorial[];
+  suplementos?: Suplemento[];
   /** Acceso a la app (clientes dados de alta por el entrenador) */
   acceso?: "ok" | "sin" | "pendiente";
   perfil: Perfil;
@@ -149,6 +162,7 @@ export default function FichaCliente({
   const [tipoDieta, setTipoDieta] = useState<"entreno" | "descanso">("entreno");
   const [viendoComoCliente, setViendoComoCliente] = useState(false);
   const [informeAbierto, setInformeAbierto] = useState(false);
+  const [iaAbierta, setIaAbierta] = useState(false);
   const [borradorChat, setBorradorChat] = useState("");
 
   const nombrePila = perfil.nombre.split(" ")[0];
@@ -349,11 +363,25 @@ export default function FichaCliente({
       )}
 
       {vista === "entreno" && rutina && !editandoDia && (
-        <SiguienteMesociclo rutina={rutina} clienteId={perfil.id} />
+        <SiguienteMesociclo
+          rutina={rutina}
+          clienteId={perfil.id}
+          biblioteca={biblioteca}
+          excluidos={ejerciciosExcluidos}
+          plantillas={plantillasRutina}
+          preparado={mesoPreparado}
+          onConIA={() => setIaAbierta(true)}
+        />
       )}
 
       {vista === "entreno" && !editandoDia && (
-        <RutinaConIA clienteId={perfil.id} nombreCliente={perfil.nombre} rutinaActivaId={rutina?.id ?? null} />
+        <RutinaConIA
+          clienteId={perfil.id}
+          nombreCliente={perfil.nombre}
+          rutinaActivaId={rutina?.id ?? null}
+          abierto={iaAbierta}
+          onAbierto={setIaAbierta}
+        />
       )}
 
       {vista === "entreno" && (
@@ -370,6 +398,18 @@ export default function FichaCliente({
 
       {vista === "dieta" && (
         <>
+          <AjusteRapidoDieta
+            clienteId={perfil.id}
+            nombreCliente={perfil.nombre}
+            dieta={dieta}
+            dietaDescanso={dietaDescanso}
+            numeroActual={dieta?.numero ?? Math.max(0, ...historialDietas.map((d) => d.numero ?? 0))}
+            medidas={medidas}
+            ahora={ahora}
+          />
+          <div className="titulo-seccion mt-6">
+            {dieta?.numero ? `Dieta ${String(dieta.numero).padStart(2, "0")} · la actual` : "Su dieta"}
+          </div>
           {/* Dos botones de igual peso en vez de una segunda fila de
             * pestañas subrayadas debajo de la primera. */}
           <div className="flex gap-2 mb-4">
@@ -419,6 +459,8 @@ export default function FichaCliente({
               objetivo: perfil.objetivo,
             }}
           />
+          <SuplementosCliente clienteId={perfil.id} iniciales={suplementos} />
+          <HistorialDietas dietas={historialDietas} />
           <HistorialAjustes revisiones={revisiones} medidas={medidas} />
         </>
       )}

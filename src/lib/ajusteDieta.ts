@@ -6,6 +6,7 @@ import {
   type ComidaEstructurada,
   type Totales,
 } from "@/lib/dietas";
+import { copiarDieta } from "@/lib/copiarPlan";
 import type { Dieta } from "@/lib/tipos";
 
 /**
@@ -169,13 +170,44 @@ export function proponerAjuste(
   };
 }
 
+/**
+ * Ajuste en gramos de hidratos ("−50 g HC", como lo pauta Liviu). Los
+ * alimentos de hidratos también llevan algo de proteína y grasa, así que
+ * quitar 200 kcal de arroz no son 50 g de hidratos: se busca el ajuste
+ * cuyo cambio real de hidratos (tras redondear a 5 g) más se acerque.
+ */
+export function proponerAjusteHC(
+  plan: { dieta: Dieta; comidas: ComidaEstructurada[] },
+  gramosHC: number,
+  manual: Record<string, number> = {}
+): PropuestaAjuste {
+  let mejor = proponerAjuste(plan, gramosHC * 4, "hidratos");
+  let mejorKcal = gramosHC * 4;
+  let error = Math.abs(mejor.despues.carb - mejor.antes.carb - gramosHC);
+  for (let k = Math.abs(gramosHC) * 4; k <= Math.abs(gramosHC) * 7; k += 5) {
+    const kcal = Math.sign(gramosHC) * k;
+    const p = proponerAjuste(plan, kcal, "hidratos");
+    const e = Math.abs(p.despues.carb - p.antes.carb - gramosHC);
+    if (e < error - 0.5) {
+      mejor = p;
+      mejorKcal = kcal;
+      error = e;
+    }
+  }
+  return Object.keys(manual).length ? proponerAjuste(plan, mejorKcal, "hidratos", manual) : mejor;
+}
+
 /** Cliente de Supabase (el del navegador del entrenador) */
 type Db = ReturnType<typeof import("@/lib/supabase/cliente").crearClienteNavegador>;
 
 /**
- * Aplica el ajuste: gramos nuevos y objetivos nuevos en sus dietas, y
- * deja constancia en revisiones_kcal con la lista de cambios (el cliente
- * la ve en Mi dieta y en Mi progreso). Devuelve true si todo fue bien.
+ * Aplica el ajuste como Liviu en su Excel: no toca la dieta que tiene,
+ * crea la siguiente (Dieta N+1, entreno y descanso) con los gramos y
+ * objetivos nuevos, la activa y deja la anterior guardada en el
+ * historial. Los suplementos son del cliente: pasan solos. Deja
+ * constancia en revisiones_kcal con la lista de cambios (el cliente la
+ * ve en Mi dieta y en Mi progreso). Devuelve el número de la dieta nueva,
+ * o false si algo falló (y entonces no cambia nada).
  */
 export async function aplicarAjuste(
   supabase: Db,
@@ -186,33 +218,64 @@ export async function aplicarAjuste(
     delta: number;
     motivo: string;
   }
-): Promise<boolean> {
-  const resultados = await Promise.all(
-    d.propuestas.flatMap((p) => [
-      ...p.cambios.map((c) => supabase.from("dieta_comida_alimentos").update({ gramos: c.despues }).eq("id", c.itemId)),
-      supabase.from("dietas").update(p.objetivos).eq("id", p.dietaId),
-    ])
-  );
-  if (resultados.some((r) => r.error)) return false;
+): Promise<false | { numero: number }> {
+  if (d.propuestas.length === 0) return false;
+  const ids = d.propuestas.map((p) => p.dietaId);
+  const [{ data: origen }, { data: ultima }] = await Promise.all([
+    supabase.from("dietas").select("id, nombre").in("id", ids),
+    supabase
+      .from("dietas")
+      .select("numero")
+      .eq("cliente_id", d.clienteId)
+      .eq("es_plantilla", false)
+      .not("numero", "is", null)
+      .order("numero", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  if (!origen) return false;
+  const numero = Number(ultima?.numero ?? 0) + 1;
+  const nombre = new Map(origen.map((o) => [o.id as string, (o.nombre as string | null) ?? null]));
+
+  /* 1 · Las copias, todavía sin activar */
+  const nuevas: { de: string; id: string; tipo: PropuestaAjuste["tipo"] }[] = [];
+  const deshacer = async () => {
+    if (nuevas.length) await supabase.from("dietas").delete().in("id", nuevas.map((n) => n.id));
+    return false as const;
+  };
+  for (const p of d.propuestas) {
+    const id = await copiarDieta(
+      supabase,
+      p.dietaId,
+      { nombre: nombre.get(p.dietaId) ?? null, cliente_id: d.clienteId, es_plantilla: false, activa: false, numero, motivo: d.motivo },
+      { gramos: new Map(p.cambios.map((c) => [c.itemId, c.despues])), objetivos: p.objetivos }
+    );
+    if (!id) return deshacer();
+    nuevas.push({ de: p.dietaId, id, tipo: p.tipo });
+  }
+
+  /* 2 · La anterior se guarda y la nueva pasa a ser la activa */
+  const { error: e1 } = await supabase.from("dietas").update({ activa: false }).in("id", ids);
+  if (e1) return deshacer();
+  const { error: e2 } = await supabase.from("dietas").update({ activa: true }).in("id", nuevas.map((n) => n.id));
+  if (e2) {
+    await supabase.from("dietas").update({ activa: true }).in("id", ids);
+    return deshacer();
+  }
+
+  /* 3 · Constancia del ajuste */
   const entreno = d.propuestas.find((p) => p.tipo === "entreno");
-  const fila = {
+  const nuevaEntreno = nuevas.find((n) => n.tipo === "entreno");
+  await supabase.from("revisiones_kcal").insert({
     cliente_id: d.clienteId,
-    dieta_id: d.dietaEntreno.id,
+    dieta_id: nuevaEntreno?.id ?? d.dietaEntreno.id,
     kcal_anterior: d.dietaEntreno.kcal,
     kcal_nuevo: entreno ? entreno.objetivos.kcal_obj : Math.max(800, d.dietaEntreno.kcal + d.delta),
     delta: d.delta,
     motivo: d.motivo,
-  };
-  const { error } = await supabase.from("revisiones_kcal").insert({
-    ...fila,
     cambios: d.propuestas.flatMap((p) =>
       p.cambios.map((c) => ({ tipo: p.tipo, comida: c.comida, alimento: c.alimento, opcion: c.opcion, antes: c.antes, despues: c.despues }))
     ),
   });
-  /* Sin la columna "cambios" (SQL aún sin pegar): se guarda igual, sin la lista */
-  if (error?.code === "42703" || error?.code === "PGRST204") {
-    const r = await supabase.from("revisiones_kcal").insert(fila);
-    return !r.error;
-  }
-  return !error;
+  return { numero };
 }
