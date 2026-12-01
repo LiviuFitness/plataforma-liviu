@@ -186,7 +186,7 @@ export default function EditorRutina({
       const origenes = [...new Set(rellenadas.map((r) => r.origen))];
       const tramo = todas.length === 1 ? `La semana ${todas[0]}` : `Las semanas ${todas[0]} a ${todas[todas.length - 1]}`;
       setAvisoSemanas(
-        `${tramo} ${todas.length === 1 ? "se ha rellenado" : "se han rellenado"} con la semana ${origenes.join(" y ")}. Para meter progresión, usa «Duplicar»; lo que cambies en una semana no se vuelve a pisar.`
+        `${tramo} ${todas.length === 1 ? "se ha rellenado" : "se han rellenado"} con la semana ${origenes.join(" y ")}. Lo que guardes en un día pasa también a las semanas siguientes.`
       );
     }
   }
@@ -402,6 +402,30 @@ export default function EditorRutina({
     setDias((d) =>
       d.map((x, i) => (i === indice ? dia : x.orden === dia.orden ? { ...x, opcional: !!dia.opcional } : x))
     );
+
+    /* Como en el Excel de Liviu, la pauta es la misma todo el mesociclo:
+     * lo que se guarda en un día pasa a ese mismo día de las semanas
+     * SIGUIENTES (las anteriores no se tocan: ya se entrenaron). Antes
+     * cada semana era una copia aparte y, al avanzar el cliente, se
+     * encontraba días vacíos o viejos (Daniela, 1-dic-2026). */
+    const posteriores = semanas.filter((s) => s > dia.semana);
+    if (rutina && posteriores.length > 0) {
+      const { error: e2 } = await supabase.rpc("copiar_dia_a_semanas", {
+        p_dia: dia.id,
+        p_semanas: posteriores,
+        p_incluir_cargas: true,
+      });
+      if (e2) {
+        setError(`Guardado en la semana ${dia.semana}, pero no se pudo pasar a las siguientes. Usa «Igualar».`);
+      } else {
+        await recargarDias();
+        setAvisoSemanas(
+          posteriores.length === 1
+            ? `También guardado en la semana ${posteriores[0]}.`
+            : `También guardado en las semanas ${posteriores[0]} a ${posteriores[posteriores.length - 1]}.`
+        );
+      }
+    }
     if (clienteId) avisarCambio(clienteId, "rutina");
     return true;
   }
