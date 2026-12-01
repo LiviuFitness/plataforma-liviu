@@ -854,13 +854,17 @@ function HojaIgualarSemanas({
   onHecho: () => void;
 }) {
   const otras = semanas.filter((s) => s !== semanaOrigen);
-  const [elegidas, setElegidas] = useState<number[]>(otras);
+  /* Por defecto SOLO las semanas siguientes: igualar hacia atrás pisó la
+   * semana 1 buena de Daniela con una semana 2 a medias (1-dic-2026) */
+  const [elegidas, setElegidas] = useState<number[]>(otras.filter((s) => s > semanaOrigen));
   const [incluirCargas, setIncluirCargas] = useState(false);
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState("");
 
   const diasOrigen = dias.filter((d) => d.semana === semanaOrigen);
   const maxOrden = Math.max(...diasOrigen.map((d) => d.orden), -1);
+  const vacios = diasOrigen.filter((d) => d.ejercicios.length === 0);
+  const anteriores = elegidas.filter((s) => s < semanaOrigen);
 
   /* Lo que se va a borrar: los días que sobran en cada semana elegida */
   const sobran = elegidas.flatMap((s) =>
@@ -876,6 +880,23 @@ function HojaIgualarSemanas({
 
   async function igualar() {
     if (elegidas.length === 0) return;
+    if (
+      (anteriores.length > 0 || vacios.length > 0) &&
+      !confirm(
+        [
+          anteriores.length > 0
+            ? `Vas a sobrescribir ${anteriores.length === 1 ? "la semana" : "las semanas"} ${anteriores.join(", ")}, anterior${anteriores.length === 1 ? "" : "es"} a la ${semanaOrigen}.`
+            : "",
+          vacios.length > 0
+            ? `En la semana ${semanaOrigen} ${vacios.map((d) => `«${d.nombre}»`).join(", ")} no ${vacios.length === 1 ? "tiene" : "tienen"} ejercicios y se copiará${vacios.length === 1 ? "" : "n"} vacío${vacios.length === 1 ? "" : "s"}.`
+            : "",
+          "¿Seguro?",
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+      )
+    )
+      return;
     setTrabajando(true);
     setError("");
     const supabase = crearClienteNavegador();
@@ -919,12 +940,23 @@ function HojaIgualarSemanas({
           que la semana {semanaOrigen}, en el mismo orden.
         </p>
 
+        {vacios.length > 0 && (
+          <div className="tarjeta !border-peligro/50 !mb-3.5 text-[13px] leading-relaxed">
+            <b className="text-peligro">Ojo:</b> en la semana {semanaOrigen},{" "}
+            {vacios.map((d) => `«${d.nombre}»`).join(", ")} no {vacios.length === 1 ? "tiene" : "tienen"} ejercicios.
+            Si igualas desde aquí, quedarán vacíos también en las semanas que elijas.
+          </div>
+        )}
+
         <div className="titulo-tarjeta">Semanas</div>
+        <div className="text-atenuado text-[12px] -mt-1 mb-2">
+          Vienen marcadas las siguientes a la {semanaOrigen}. Las anteriores ya se entrenaron: márcalas solo si estás seguro.
+        </div>
         <div className="flex flex-wrap gap-1.5 mb-4">
           {otras.map((s) => (
             <button
               key={s}
-              className={elegidas.includes(s) ? "chip chip-activo" : "chip"}
+              className={`${elegidas.includes(s) ? "chip chip-activo" : "chip"} ${s < semanaOrigen ? "opacity-70" : ""}`}
               onClick={() => alternar(s)}
             >
               Semana {s}
