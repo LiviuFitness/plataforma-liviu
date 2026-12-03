@@ -371,6 +371,7 @@ export default function FichaCliente({
           plantillas={plantillasRutina}
           preparado={mesoPreparado}
           onConIA={() => setIaAbierta(true)}
+          objetivoCliente={perfil.objetivo}
         />
       )}
 

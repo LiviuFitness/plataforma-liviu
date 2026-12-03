@@ -10,6 +10,7 @@ import {
   Check,
   Copy,
   CopyPlus,
+  Pencil,
   RefreshCw,
   Search,
   Sparkles,
@@ -18,7 +19,7 @@ import {
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { copiarRutina } from "@/lib/copiarPlan";
 import { avisarCambio } from "@/lib/avisos";
-import { candidatos, proponerAlternativas } from "@/lib/alternativasMeso";
+import { candidatos } from "@/lib/alternativasMeso";
 import { esRir } from "@/lib/rutinas";
 import AvatarEjercicio from "@/componentes/AvatarEjercicio";
 import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
@@ -48,6 +49,53 @@ function pauta(e: EjercicioUI): string {
   return `${s.length}×${p.reps || "?"}${p.rir ? ` · ${esRir(p.rir) ? "RIR " : ""}${p.rir}` : ""}`;
 }
 
+/** "Press de banca inclinado 30º con mancuernas" → "press de banca inclinado 30º" */
+const corto = (s: string) => {
+  const t = s.split(/\s+(?:con|en|desde|sentad[oa]|tumbad[oa]|de pie)\s+/i)[0].trim();
+  return t.charAt(0).toLowerCase() + t.slice(1);
+};
+
+/** La frase del objetivo según el del cliente (el de su ficha) */
+function fraseObjetivo(obj: string | null | undefined): string {
+  const t = (obj ?? "").toLowerCase();
+  if (t.includes("grasa")) return "Pérdida de grasa: mantener fuerza y masa muscular";
+  if (t.includes("recomp")) return "Recomposición: ganar fuerza mientras baja la grasa";
+  if (t.includes("ganancia") || t.includes("masa") || t.includes("volumen")) return "Ganancia muscular: subir cargas y volumen";
+  return obj?.trim() ? `${obj.trim()}: seguir progresando` : "Seguir progresando";
+}
+
+/**
+ * Propuesta de objetivo para el siguiente mesociclo, con lo que ya hay en
+ * la app: el objetivo del cliente, sus días y los ejercicios que no han
+ * mejorado en sus últimas 3 sesiones (fuerza estimada, Epley) respecto a
+ * su mejor marca anterior del mesociclo.
+ */
+export function proponerObjetivo(
+  objCliente: string | null | undefined,
+  diasOblig: number,
+  sesiones: { fecha_inicio: string; series_realizadas: { ejercicio_id: string | null; kg: number | null; reps: number | null; completada: boolean; tipo: string }[] }[],
+  nombres: Map<string, string>
+): string {
+  const porEj = new Map<string, number[]>();
+  for (const s of [...sesiones].sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio))) {
+    const mejor = new Map<string, number>();
+    for (const x of s.series_realizadas ?? []) {
+      if (!x.ejercicio_id || !x.completada || x.tipo === "calentamiento" || !x.kg || !x.reps) continue;
+      const e1 = Number(x.kg) * (1 + Number(x.reps) / 30);
+      mejor.set(x.ejercicio_id, Math.max(mejor.get(x.ejercicio_id) ?? 0, e1));
+    }
+    for (const [ej, v] of mejor) porEj.set(ej, [...(porEj.get(ej) ?? []), v]);
+  }
+  const estancados = [...porEj]
+    .filter(([ej, v]) => nombres.has(ej) && v.length >= 4 && Math.max(...v.slice(-3)) <= Math.max(...v.slice(0, -3)))
+    .map(([ej]) => corto(nombres.get(ej)!))
+    .slice(0, 3);
+  const base = `${fraseObjetivo(objCliente)} en ${diasOblig} ${diasOblig === 1 ? "día" : "días"}.`;
+  return estancados.length
+    ? `${base} Rotar lo que se estancó (${estancados.join(", ")}) y subir cargas en el resto.`
+    : `${base} Subir cargas con la misma pauta.`;
+}
+
 type Origen = "anterior" | "plantilla";
 type Cuando = "al_terminar" | "ya";
 
@@ -58,12 +106,13 @@ interface Fila {
 
 /**
  * Nuevo mesociclo en 3 pasos, como lo hace Liviu en su Excel:
- *  1. Base: cabecera (nombre, objetivo, comentarios) y cómo empieza: como
- *     el anterior con ejercicios nuevos (lo suyo), desde una plantilla o
- *     con IA.
- *  2. Ejercicios: no repite ejercicios de un mesociclo a otro. Cada uno
- *     sale marcado con una alternativa del mismo músculo; Cambiar /
- *     Mantener / Otro… La pauta (series, reps, RIR) se conserva.
+ *  1. Base: cabecera (nombre, objetivo —con una propuesta de la app que él
+ *     edita—, comentarios) y cómo empieza: como el anterior, desde una
+ *     plantilla o con IA.
+ *  2. Ejercicios: todo se mantiene; él cambia lo que quiera («Cambiar…»
+ *     busca en la biblioteca) y puede renombrar cada día. La pauta
+ *     (series, reps, RIR) se conserva. Sin propuestas automáticas: Liviu
+ *     las quitó el 3-dic-2026.
  *  3. Crear: resumen y cuándo empieza (al terminar su semana 12 o ya).
  * El mesociclo anterior queda guardado en su historial.
  */
@@ -75,9 +124,12 @@ export default function SiguienteMesociclo({
   plantillas,
   preparado,
   onConIA,
+  objetivoCliente,
 }: {
   rutina: RutinaUI;
   clienteId: string;
+  /** El objetivo de su ficha ("Pérdida de grasa"…), para la propuesta */
+  objetivoCliente?: string | null;
   biblioteca: Ejercicio[];
   excluidos: string[];
   plantillas: PlantillaResumen[];
@@ -90,6 +142,11 @@ export default function SiguienteMesociclo({
   const [paso, setPaso] = useState(0);
   const [nombre, setNombre] = useState(() => nombreSiguiente(rutina.nombre));
   const [objetivo, setObjetivo] = useState("");
+  /** La propuesta de la app para el objetivo ("" mientras se calcula) */
+  const [propuestaObj, setPropuestaObj] = useState("");
+  /** orden del día → nombre nuevo */
+  const [nombresDias, setNombresDias] = useState<Map<number, string>>(new Map());
+  const [renombrando, setRenombrando] = useState<string | null>(null);
   const [comentarios, setComentarios] = useState(rutina.notas ?? "");
   const [origen, setOrigen] = useState<Origen>("anterior");
   const [plantillaId, setPlantillaId] = useState<string | null>(null);
@@ -122,30 +179,31 @@ export default function SiguienteMesociclo({
   const filas = filasPorDia.flat();
   const enRutina = useMemo(() => new Set(rutina.dias.flatMap((d) => d.ejercicios.map((e) => e.ejercicio_id))), [rutina.dias]);
 
-  /* Alternativa propuesta para cada ejercicio (se calcula una vez) */
-  const propuestas = useMemo(
-    () =>
-      proponerAlternativas(
-        filas
-          .map((f) => ({ clave: f.clave, ejercicio: porId.get(f.ejercicio.ejercicio_id) }))
-          .filter((x): x is { clave: string; ejercicio: Ejercicio } => !!x.ejercicio),
-        biblioteca,
-        excluidos
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rutina.id, biblioteca, excluidos]
-  );
-
   function empezar() {
     setAbierto(true);
     setPaso(0);
     setError("");
     setBuscando(null);
-    /* Por defecto, todo lo que tiene alternativa se cambia */
-    const m = new Map<string, string>();
-    for (const [clave, id] of propuestas) if (id) m.set(clave, id);
-    setElegidos(m);
+    setRenombrando(null);
+    /* Todo se mantiene: cambia él lo que quiera */
+    setElegidos(new Map());
+    setNombresDias(new Map());
+    /* La propuesta de objetivo: con sus sesiones de este mesociclo */
+    const nombres = new Map(rutina.dias.flatMap((d) => d.ejercicios.map((e) => [e.ejercicio_id, e.nombre] as const)));
+    const oblig = dias.filter((x) => !x.opcional).length;
+    void crearClienteNavegador()
+      .from("sesiones")
+      .select("fecha_inicio, series_realizadas ( ejercicio_id, kg, reps, completada, tipo )")
+      .in("dia_id", rutina.dias.map((x) => x.id))
+      .then(({ data }) => {
+        const p = proponerObjetivo(objetivoCliente, oblig, (data ?? []) as unknown as Parameters<typeof proponerObjetivo>[2], nombres);
+        setPropuestaObj(p);
+        /* Solo si no ha escrito nada aún */
+        setObjetivo((o) => (o.trim() ? o : p));
+      });
   }
+
+  const nombreDia = (x: { orden: number; nombre: string }) => nombresDias.get(x.orden) ?? x.nombre;
 
   const cambiados = elegidos ? filas.filter((f) => elegidos.has(f.clave)).length : 0;
   const usados = new Set([...(elegidos?.values() ?? [])]);
@@ -193,6 +251,7 @@ export default function SiguienteMesociclo({
         : await copiarRutina(supabase, rutina.id, destino, {
             semanaInicial: primera,
             cambiarEjercicio: new Map(elegidos ?? []),
+            renombrarDia: nombresDias,
           });
     if (!nuevaId) {
       setCreando(false);
@@ -307,7 +366,7 @@ export default function SiguienteMesociclo({
                 <div className="font-bold text-[16px]">Nuevo mesociclo</div>
                 <div className="text-atenuado text-[12.5px] leading-snug">
                   {paso === 1
-                    ? "No repites ejercicios de un mesociclo a otro: cámbialos de un toque."
+                    ? "Todo se mantiene: cambia tú los ejercicios que quieras y renombra los días."
                     : `Va por la semana ${rutina.semana_actual} de ${total} de «${rutina.nombre}».`}
                 </div>
               </div>
@@ -335,13 +394,33 @@ export default function SiguienteMesociclo({
                 <label className="block text-atenuado text-[12px] font-semibold mb-1">Nombre</label>
                 <input className="input !mb-2.5" value={nombre} maxLength={80} onChange={(e) => setNombre(e.target.value)} />
                 <label className="block text-atenuado text-[12px] font-semibold mb-1">Objetivo del mesociclo</label>
-                <input
-                  className="input !mb-2.5"
+                <textarea
+                  className="input !mb-1"
+                  rows={3}
                   value={objetivo}
-                  maxLength={140}
-                  placeholder="Ej.: fuerza en básicos + hombro posterior"
+                  maxLength={300}
+                  placeholder={propuestaObj ? "" : "Preparando una propuesta…"}
                   onChange={(e) => setObjetivo(e.target.value)}
                 />
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-2.5 text-[12px] text-atenuado">
+                  {propuestaObj && objetivo === propuestaObj ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 text-acento font-semibold">
+                        <Sparkles size={12} /> Propuesta de la app
+                      </span>
+                      <span>· cámbiala como quieras</span>
+                      <button className="text-acento font-semibold py-1 cursor-pointer" onClick={() => setObjetivo("")}>
+                        Borrar
+                      </button>
+                    </>
+                  ) : (
+                    propuestaObj && (
+                      <button className="inline-flex items-center gap-1 text-acento font-semibold py-1 cursor-pointer" onClick={() => setObjetivo(propuestaObj)}>
+                        <Sparkles size={12} /> Usar la propuesta de la app
+                      </button>
+                    )
+                  )}
+                </div>
                 <label className="block text-atenuado text-[12px] font-semibold mb-1">Comentarios para el cliente</label>
                 <textarea
                   className="input !mb-4"
@@ -354,7 +433,7 @@ export default function SiguienteMesociclo({
                 <div className="titulo-tarjeta !mb-1.5">¿CÓMO LO EMPIEZAS?</div>
                 {(
                   [
-                    ["anterior", RefreshCw, "Como el anterior, con ejercicios nuevos", "Misma estructura y pauta. Te marco los repetidos con una alternativa del mismo músculo."],
+                    ["anterior", RefreshCw, "Como el anterior", "Mismos días, ejercicios y pauta. En el paso 2 cambias tú lo que quieras."],
                     ["plantilla", Copy, "Desde una plantilla", plantillas.length ? "Tus plantillas de la Biblioteca." : "Aún no tienes plantillas de entreno."],
                     ["ia", Sparkles, "Crear rutina con IA", "Te hace un borrador que revisas tú."],
                   ] as const
@@ -435,19 +514,57 @@ export default function SiguienteMesociclo({
                       onClick={() => {
                         setDiaVisto(i);
                         setBuscando(null);
+                        setRenombrando(null);
                       }}
                       className={`chip shrink-0 ${i === diaVisto ? "chip-activo" : ""}`}
                     >
-                      {bonito(x.nombre)}
+                      {bonito(nombreDia(x))}
                     </button>
                   ))}
                 </div>
 
+                {/* El nombre del día, que se puede cambiar */}
+                {(() => {
+                  const x = dias[Math.min(diaVisto, dias.length - 1)];
+                  if (!x) return null;
+                  const guardar = () => {
+                    const t = (renombrando ?? "").trim();
+                    setNombresDias((m) => {
+                      const n = new Map(m);
+                      if (t && t !== bonito(x.nombre)) n.set(x.orden, t);
+                      else n.delete(x.orden);
+                      return n;
+                    });
+                    setRenombrando(null);
+                  };
+                  return renombrando !== null ? (
+                    <div className="flex gap-2 mb-3">
+                      <input
+                        className="input !mb-0 flex-1 min-w-0 font-semibold"
+                        value={renombrando}
+                        maxLength={40}
+                        autoFocus
+                        aria-label="Nombre del día"
+                        onChange={(e) => setRenombrando(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && guardar()}
+                      />
+                      <button className="chip justify-center shrink-0 !text-acento" onClick={guardar}>
+                        Guardar
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 mb-3">
+                      <div className="flex-1 min-w-0 font-bold text-[16px] leading-snug break-words">{bonito(nombreDia(x))}</div>
+                      <button className="chip !inline-flex items-center justify-center shrink-0 gap-1.5 whitespace-nowrap" onClick={() => setRenombrando(bonito(nombreDia(x)))}>
+                        <Pencil size={14} /> Renombrar
+                      </button>
+                    </div>
+                  );
+                })()}
+
                 {d.map((f) => {
                   const nuevoId = elegidos.get(f.clave) ?? null;
-                  const propuesta = propuestas.get(f.clave) ?? null;
-                  /* Lo que se enseña debajo: lo elegido o, si se mantiene, la propuesta */
-                  const alt = porId.get(nuevoId ?? propuesta ?? "") ?? null;
+                  const alt = porId.get(nuevoId ?? "") ?? null;
                   const cambia = !!nuevoId;
                   const abiertoOtro = buscando === f.clave;
                   return (
@@ -462,12 +579,9 @@ export default function SiguienteMesociclo({
                             {pauta(f.ejercicio)} · {f.ejercicio.grupo_muscular}
                           </div>
                         </div>
-                        {!cambia && (
-                          <span className="text-[11px] font-bold rounded-full px-2 py-0.5 shrink-0 text-aviso bg-aviso/15">Repetido</span>
-                        )}
                       </div>
-                      {alt ? (
-                        <div className={`flex gap-2.5 items-start mt-2.5 pt-2.5 border-t border-borde ${cambia ? "" : "opacity-55"}`}>
+                      {alt && (
+                        <div className="flex gap-2.5 items-start mt-2.5 pt-2.5 border-t border-borde">
                           <AvatarEjercicio videoUrl={alt.video_url} tamano={34} />
                           <div className="flex-1 min-w-0">
                             <div className={`text-[13.5px] font-semibold leading-snug break-words ${cambia ? "text-verde" : ""}`}>
@@ -479,30 +593,25 @@ export default function SiguienteMesociclo({
                             </div>
                           </div>
                         </div>
-                      ) : (
-                        <div className="text-atenuado text-[12px] mt-2 leading-snug">
-                          Sin una alternativa parecida en tu biblioteca: elige una con «Otro…» o mantenlo.
-                        </div>
                       )}
                       <div className="flex gap-2 mt-2.5">
                         <button
-                          className={`chip flex-1 justify-center ${cambia ? "chip-activo" : ""}`}
-                          disabled={!alt}
-                          onClick={() => alt && elegir(f.clave, alt.id)}
+                          className={`chip flex-1 justify-center ${!cambia && !abiertoOtro ? "chip-activo" : ""}`}
+                          onClick={() => {
+                            elegir(f.clave, null);
+                            setBuscando(null);
+                          }}
                         >
-                          Cambiar
-                        </button>
-                        <button className={`chip flex-1 justify-center ${!cambia ? "chip-activo" : ""}`} onClick={() => elegir(f.clave, null)}>
                           Mantener
                         </button>
                         <button
-                          className={`chip justify-center ${abiertoOtro ? "chip-activo" : ""}`}
+                          className={`chip flex-1 justify-center ${cambia || abiertoOtro ? "chip-activo" : ""}`}
                           onClick={() => {
                             setBuscando(abiertoOtro ? null : f.clave);
                             setTexto("");
                           }}
                         >
-                          Otro…
+                          Cambiar…
                         </button>
                       </div>
                       {abiertoOtro && (
@@ -569,7 +678,7 @@ export default function SiguienteMesociclo({
                         ["Semanas", String(total - primera + 1)],
                         [
                           "Días",
-                          `${diasOblig.length}${diasOpc.length ? ` + ${diasOpc.map((x) => bonito(x.nombre)).join(", ")} opcional` : ""}`,
+                          `${diasOblig.length}${diasOpc.length ? ` + ${diasOpc.map((x) => bonito(nombreDia(x))).join(", ")} opcional` : ""}`,
                         ],
                         ["Ejercicios", `${filas.length} · ${cambiados} ${cambiados === 1 ? "nuevo" : "nuevos"}`],
                         ["Pauta", "La misma (series, reps y RIR)"],

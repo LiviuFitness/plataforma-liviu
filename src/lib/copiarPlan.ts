@@ -59,6 +59,9 @@ export async function copiarRutina(
      * → ejercicio nuevo). Conserva la pauta (series, reps, RIR) pero no
      * los kilos ni las notas, que eran del ejercicio de antes. */
     cambiarEjercicio?: Map<string, string>;
+    /** Días que cambian de nombre (orden del día → nombre nuevo), en
+     * todas las semanas */
+    renombrarDia?: Map<number, string>;
     /** Semana en la que empieza la copia (por defecto, la del original) */
     semanaInicial?: number;
     /** Factor por el que multiplicar los kg pautados de cada ejercicio
@@ -106,7 +109,15 @@ export async function copiarRutina(
 
   const { data: diasNuevos, error: e2 } = await supabase
     .from("rutina_dias")
-    .insert(dias.map((d) => ({ rutina_id: nueva.id, orden: d.orden, nombre: d.nombre, semana: d.semana, opcional: !!d.opcional })))
+    .insert(
+      dias.map((d) => ({
+        rutina_id: nueva.id,
+        orden: d.orden,
+        nombre: opciones.renombrarDia?.get(d.orden) ?? d.nombre,
+        semana: d.semana,
+        opcional: !!d.opcional,
+      }))
+    )
     .select("id, orden, semana");
   if (e2 || !diasNuevos || diasNuevos.length !== dias.length) return deshacer();
   /* Postgres devuelve las filas en el orden en que se insertaron; se
