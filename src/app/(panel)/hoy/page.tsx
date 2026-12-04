@@ -20,7 +20,7 @@ import { Avatar, IconoTarjeta, PuntoEstado } from "@/componentes/ui";
 import { estadoRevision, hoyMadrid } from "@/lib/revisionCliente";
 import type { Alerta } from "@/lib/tipos";
 import { calcularRevisionSemanal } from "@/lib/revision";
-import { cuandoRenueva, proximaRenovacion } from "@/lib/renovaciones";
+import { cuandoRenueva, estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
 import type { Plan } from "@/lib/tipos";
 import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/lib/listosSubir";
 import { calcularSugerencias } from "@/lib/sugerencias";
@@ -88,7 +88,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, nombre, fecha_alta, objetivo, plan, avatar_url, proxima_revision")
+      .select("id, nombre, fecha_alta, objetivo, plan, avatar_url, proxima_revision, renovacion_base")
       .eq("rol", "cliente")
       .eq("estado", "activo")
       .order("nombre"),
@@ -136,12 +136,11 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       .not("peso", "is", null)
       .gte("fecha", new Date(new Date().setDate(new Date().getDate() - 42)).toLocaleDateString("sv-SE"))
       .limit(3000),
-    /* Cobros: los de los últimos meses bastan para el mes, el anterior y
-     * lo último que pagó cada uno. */
+    /* Cobros: todos, porque cada uno cuenta como una renovación pagada
+     * (es una tabla pequeña: un apunte por cliente y mes). */
     supabase
       .from("pagos")
       .select("id, cliente_id, importe, fecha")
-      .gte("fecha", new Date(new Date().setDate(new Date().getDate() - 400)).toLocaleDateString("sv-SE"))
       .order("fecha", { ascending: false }),
     /* Recordatorios que ya tocan */
     supabase
@@ -443,21 +442,10 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
     .filter((r) => r.dias >= 28)
     .sort((a, b) => b.dias - a.dias);
 
-  /* Renuevan en los próximos 7 días: el momento de preguntar cómo lo
-   * ve y de recordarle todo lo que ha conseguido. */
+  /* Cobros. Cada pago apuntado cubre una renovación (lib/renovaciones):
+   * salen las que tocan en los próximos 7 días o ya pasaron sin cobrar,
+   * y las recién cobradas de esta semana, con su "Pagado" para deshacer. */
   const hoyFecha = new Date();
-  const renuevan = listaClientes
-    .map((c) => ({
-      clienteId: c.id as string,
-      nombre: c.nombre as string,
-      plan: c.plan as Plan | null,
-      r: c.fecha_alta ? proximaRenovacion(c.fecha_alta, c.plan as Plan | null, hoyFecha) : null,
-    }))
-    .filter((x) => x.r !== null && x.r.enDias <= 6)
-    .sort((a, b) => a.r!.enDias - b.r!.enDias);
-
-  /* Cobros. Un pago cuenta para la renovación que viene si se apuntó en
-   * los 10 días anteriores a ella (hay quien paga unos días antes). */
   const listaPagos = (pagos ?? []).map((p) => ({
     id: p.id as string,
     clienteId: p.cliente_id as string,
@@ -472,25 +460,52 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
   const cobradoAnterior = listaPagos
     .filter((p) => p.fecha.startsWith(mesAnterior))
     .reduce((a, p) => a + p.importe, 0);
-  const filasRenovacion: FilaRenovacion[] = renuevan.map(({ clienteId, nombre, plan, r }) => {
-    const limite = new Date(r!.fecha);
-    limite.setDate(limite.getDate() - 10);
-    const limiteISO = limite.toLocaleDateString("sv-SE");
-    const suyos = listaPagos.filter((p) => p.clienteId === clienteId);
-    const pago = suyos.find((p) => p.fecha >= limiteISO) ?? null;
-    return {
-      clienteId,
-      nombre,
-      plan,
-      cuando: cuandoRenueva(r!),
-      pronto: r!.enDias <= 1,
-      meses: r!.meses,
-      foto: fotoDe.get(clienteId) ?? null,
-      pagoId: pago?.id ?? null,
-      pagoImporte: pago?.importe ?? null,
-      ultimoImporte: suyos[0]?.importe ?? null,
-    };
-  });
+  const filasRenovacion: FilaRenovacion[] = listaClientes
+    .flatMap((c): FilaRenovacion[] => {
+      const clienteId = c.id as string;
+      const suyos = listaPagos.filter((p) => p.clienteId === clienteId);
+      const e = estadoRenovacion(
+        { fecha_alta: c.fecha_alta, plan: c.plan as Plan | null, renovacion_base: c.renovacion_base },
+        suyos.map((p) => p.fecha),
+        hoyFecha
+      );
+      if (!e) return [];
+      const comun = {
+        clienteId,
+        nombre: c.nombre as string,
+        plan: c.plan as Plan | null,
+        foto: fotoDe.get(clienteId) ?? null,
+        ultimoImporte: suyos[0]?.importe ?? null,
+      };
+      if (e.pendiente.enDias <= 6) {
+        const r = e.pendiente;
+        return [{
+          ...comun,
+          cuando: e.vencida ? `desde el ${fechaCorta(r)}` : cuandoRenueva(r),
+          vencida: e.vencida,
+          enDias: r.enDias,
+          pronto: r.enDias <= 1,
+          meses: r.meses,
+          pagoId: null,
+          pagoImporte: null,
+        }];
+      }
+      if (e.cobrada && e.cobrada.enDias >= 0 && e.cobrada.enDias <= 6) {
+        const r = e.cobrada;
+        return [{
+          ...comun,
+          cuando: cuandoRenueva(r),
+          vencida: false,
+          enDias: r.enDias,
+          pronto: r.enDias <= 1,
+          meses: r.meses,
+          pagoId: suyos[0]?.id ?? null,
+          pagoImporte: suyos[0]?.importe ?? null,
+        }];
+      }
+      return [];
+    })
+    .sort((a, b) => a.enDias - b.enDias);
   const sinCobrar = filasRenovacion.filter((f) => !f.pagoId);
   const pendienteImporte = sinCobrar.reduce((a, f) => a + (f.ultimoImporte ?? 0), 0);
   const euros = (n: number) => `${n.toLocaleString("es-ES", { maximumFractionDigits: 0 })} €`;

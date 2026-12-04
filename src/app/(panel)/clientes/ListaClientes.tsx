@@ -10,7 +10,7 @@ import HojaMensajeVarios from "@/componentes/HojaMensajeVarios";
 import HojaAnadirCliente from "./HojaAnadirCliente";
 import type { Perfil } from "@/lib/tipos";
 
-type Filtro = "todos" | "atencion" | "revision" | "sin-rutina" | "sin-dieta" | "inactivos";
+type Filtro = "todos" | "atencion" | "revision" | "renuevan" | "sin-rutina" | "sin-dieta" | "inactivos";
 
 const ANILLO = { riesgo: "var(--color-peligro)", atencion: "var(--color-aviso)", "al-dia": "var(--color-verde)" } as const;
 const ORDEN_NIVEL = { riesgo: 0, atencion: 1, "al-dia": 2 } as const;
@@ -31,6 +31,7 @@ export default function ListaClientes({
   hoy,
   mesociclo,
   cambioPeso,
+  renovacion,
 }: {
   clientes: Perfil[];
   adherencias: Record<string, number>;
@@ -51,6 +52,8 @@ export default function ListaClientes({
   mesociclo: Record<string, { semana: number; total: number }>;
   /** Kilos: media de los últimos 7 días menos la de los 7 anteriores */
   cambioPeso: Record<string, number>;
+  /** Próxima renovación sin cobrar; en rojo si ya pasó */
+  renovacion: Record<string, { texto: string; tono: "normal" | "aviso" | "peligro"; enDias: number }>;
 }) {
   const [busqueda, setBusqueda] = useState("");
 
@@ -87,10 +90,14 @@ export default function ListaClientes({
     };
   });
 
+  /* Renuevan en el próximo mes o ya pasó sin cobrar */
+  const esRenuevan = (f: (typeof filas)[number]) => f.activo && (renovacion[f.c.id]?.enDias ?? 99) <= 30;
+
   const FILTROS: { clave: Filtro; etiqueta: string; n: number }[] = [
     { clave: "todos", etiqueta: "Todos", n: filas.filter((f) => f.activo).length },
     { clave: "atencion", etiqueta: "Necesitan algo", n: filas.filter((f) => f.atencion).length },
     { clave: "revision", etiqueta: "Revisión pronto", n: filas.filter((f) => f.activo && f.revision && f.revision.dias <= 3).length },
+    { clave: "renuevan", etiqueta: "Renuevan pronto", n: filas.filter((f) => esRenuevan(f)).length },
     { clave: "sin-rutina", etiqueta: "Sin rutina", n: filas.filter((f) => f.sinRutina).length },
     { clave: "sin-dieta", etiqueta: "Sin dieta", n: filas.filter((f) => f.sinDieta).length },
     { clave: "inactivos", etiqueta: "Inactivos", n: filas.filter((f) => !f.activo).length },
@@ -107,6 +114,8 @@ export default function ListaClientes({
         return f.atencion;
       case "revision":
         return f.activo && !!f.revision && f.revision.dias <= 3;
+      case "renuevan":
+        return esRenuevan(f);
       case "sin-rutina":
         return f.sinRutina;
       case "sin-dieta":
@@ -227,7 +236,11 @@ export default function ListaClientes({
             </div>
             {filtrados
               .slice()
-              .sort((a, b) => Number(b.activo) - Number(a.activo) || ORDEN_NIVEL[a.estado.nivel] - ORDEN_NIVEL[b.estado.nivel])
+              .sort((a, b) =>
+                filtro === "renuevan" && !texto
+                  ? (renovacion[a.c.id]?.enDias ?? 99) - (renovacion[b.c.id]?.enDias ?? 99)
+                  : Number(b.activo) - Number(a.activo) || ORDEN_NIVEL[a.estado.nivel] - ORDEN_NIVEL[b.estado.nivel]
+              )
               .map(({ c, dias, adh, estado, activo, sinRutina, sinDieta, revision }) => {
                 const actividad =
                   dias === undefined ? "Sin sesiones" : dias === 0 ? "Entrenó hoy" : dias === 1 ? "Entrenó ayer" : `Hace ${dias} días`;
@@ -279,6 +292,20 @@ export default function ListaClientes({
                           {activo && revision && revision.dias <= 3 && (
                             <span className={`ml-1 font-bold ${revision.tono === "atrasada" ? "text-peligro" : "text-acento"}`}>
                               · rev. {revision.corto}
+                            </span>
+                          )}
+                          {activo && renovacion[c.id] && (
+                            <span
+                              className={
+                                renovacion[c.id].tono === "peligro"
+                                  ? "text-peligro font-bold"
+                                  : renovacion[c.id].tono === "aviso"
+                                    ? "text-aviso font-semibold"
+                                    : "text-atenuado"
+                              }
+                            >
+                              {" · "}
+                              {renovacion[c.id].texto}
                             </span>
                           )}
                         </div>

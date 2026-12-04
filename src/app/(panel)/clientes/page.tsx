@@ -3,6 +3,7 @@ import ListaClientes from "./ListaClientes";
 import SeccionesPanel from "@/componentes/SeccionesPanel";
 import { contadoresPanel } from "@/lib/contadoresPanel";
 import type { Perfil } from "@/lib/tipos";
+import { estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export default async function PaginaClientes() {
     { data: mensajes },
     { data: rutinasActivas },
     { data: dietasActivas },
+    { data: pagos },
     contadores,
   ] = await Promise.all([
     supabase
@@ -50,6 +52,7 @@ export default async function PaginaClientes() {
       .eq("activa", true)
       .eq("tipo", "entreno")
       .not("cliente_id", "is", null),
+    supabase.from("pagos").select("cliente_id, fecha"),
     contadoresPanel(supabase),
   ]);
 
@@ -135,6 +138,21 @@ export default async function PaginaClientes() {
     if (a.length && b.length) cambioPeso[id] = Math.round((media(a) - media(b)) * 10) / 10;
   }
 
+  /* Renovación: cada cobro apuntado cubre una (lib/renovaciones) */
+  const fechasPago = new Map<string, string[]>();
+  for (const p of pagos ?? []) {
+    fechasPago.set(p.cliente_id, [...(fechasPago.get(p.cliente_id) ?? []), p.fecha as string]);
+  }
+  const renovacion: Record<string, { texto: string; tono: "normal" | "aviso" | "peligro"; enDias: number }> = {};
+  for (const c of (clientes ?? []) as Perfil[]) {
+    const e = estadoRenovacion(c, fechasPago.get(c.id) ?? [], new Date(ahora));
+    if (!e) continue;
+    const r = e.pendiente;
+    renovacion[c.id] = e.vencida
+      ? { texto: `sin cobrar desde el ${fechaCorta(r)}`, tono: "peligro", enDias: r.enDias }
+      : { texto: `renueva ${fechaCorta(r)}`, tono: r.enDias <= 7 ? "aviso" : "normal", enDias: r.enDias };
+  }
+
   return (
     <>
     <SeccionesPanel grupo="personas" contadores={contadores} />
@@ -150,6 +168,7 @@ export default async function PaginaClientes() {
       conRutina={[...new Set((rutinasActivas ?? []).map((r) => r.cliente_id as string))]}
       mesociclo={mesociclo}
       cambioPeso={cambioPeso}
+      renovacion={renovacion}
       conDieta={[...new Set((dietasActivas ?? []).map((d) => d.cliente_id as string))]}
     />
     </>

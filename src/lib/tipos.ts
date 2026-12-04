@@ -32,6 +32,8 @@ export interface Perfil {
   /** Agenda de revisiones del entrenador (el cliente no lo ve) */
   proxima_revision?: string | null;
   revision_cada_semanas?: number;
+  /** Renovación puesta a mano; desde ella se repite según el plan */
+  renovacion_base?: string | null;
 }
 
 export interface Invitacion {

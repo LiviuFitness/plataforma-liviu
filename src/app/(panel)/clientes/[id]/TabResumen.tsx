@@ -7,6 +7,7 @@ import GrupoPanel from "@/componentes/GrupoPanel";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import ProximaRevision from "@/componentes/ProximaRevision";
 import ResumenPlan from "./ResumenPlan";
+import PlanRenovacion from "./PlanRenovacion";
 import PreguntasAsistente from "@/componentes/PreguntasAsistente";
 import type { SesionHistorial } from "@/lib/progresoEntreno";
 import type { Vista } from "./FichaCliente";
@@ -18,7 +19,6 @@ import {
   type Medida,
   type Mensaje,
   type Perfil,
-  type Plan,
   type RespuestaAltaConPregunta,
   type RevisionKcal,
   type RutinaUI,
@@ -105,7 +105,6 @@ export default function TabResumen({
   /* --- Datos del cliente editables --- */
   const [nombre, setNombre] = useState(perfil.nombre);
   const [objetivo, setObjetivo] = useState(perfil.objetivo ?? OBJETIVOS[0]);
-  const [plan, setPlan] = useState<Plan>(perfil.plan ?? "mensual");
   const [estado, setEstado] = useState<Estado>(perfil.estado);
   const [nacimiento, setNacimiento] = useState(perfil.fecha_nacimiento ?? "");
   const [altura, setAltura] = useState(
@@ -152,7 +151,6 @@ export default function TabResumen({
       .update({
         nombre: nombre.trim(),
         objetivo,
-        plan,
         estado,
         fecha_nacimiento: nacimiento || null,
         altura_cm: altura && Number.isFinite(alturaNum) ? alturaNum : null,
@@ -206,6 +204,8 @@ export default function TabResumen({
           </div>
         </GrupoPanel>
       )}
+
+      <PlanRenovacion perfil={perfil} ahora={ahora} />
 
       <ResumenPlan
         medidas={medidas}
@@ -302,33 +302,17 @@ export default function TabResumen({
             value={esSinAcceso(perfil.email) ? "Sin acceso a la app todavía" : perfil.email}
             disabled
           />
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[13px] text-texto-2 block mb-1">
-                Objetivo
-              </label>
-              <select
-                className="input"
-                value={objetivo}
-                onChange={(e) => setObjetivo(e.target.value)}
-              >
-                {OBJETIVOS.map((o) => (
-                  <option key={o}>{o}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-[13px] text-texto-2 block mb-1">Plan</label>
-              <select
-                className="input"
-                value={plan}
-                onChange={(e) => setPlan(e.target.value as Plan)}
-              >
-                <option value="mensual">Mensual</option>
-                <option value="trimestral">Trimestral</option>
-              </select>
-            </div>
-          </div>
+          {/* El plan se cambia en «Plan y renovación», arriba */}
+          <label className="text-[13px] text-texto-2 block mb-1">Objetivo</label>
+          <select
+            className="input"
+            value={objetivo}
+            onChange={(e) => setObjetivo(e.target.value)}
+          >
+            {OBJETIVOS.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
           <label className="text-[13px] text-texto-2 block mb-1">Estado</label>
           <select
             className="input"

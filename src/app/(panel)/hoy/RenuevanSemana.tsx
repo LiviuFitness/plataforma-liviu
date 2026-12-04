@@ -13,6 +13,9 @@ export interface FilaRenovacion {
   nombre: string;
   plan: string | null;
   cuando: string;
+  /** Ya pasó la fecha y no hay cobro apuntado */
+  vencida: boolean;
+  enDias: number;
   pronto: boolean;
   meses: number;
   foto: string | null;
@@ -55,8 +58,14 @@ export default function RenuevanSemana({ filas }: { filas: FilaRenovacion[] }) {
               <Link href={`/clientes/${f.clienteId}`} className="block">
                 <div className="font-bold text-[14.5px] leading-tight break-words">{f.nombre}</div>
                 <div className="text-texto-2 text-[12.5px] leading-snug break-words">
-                  Plan {f.plan} · renueva{" "}
-                  <b className={f.pronto ? "text-acento" : "text-texto-2"}>{f.cuando}</b>
+                  Plan {f.plan} ·{" "}
+                  {f.vencida ? (
+                    <b className="text-peligro">sin cobrar {f.cuando}</b>
+                  ) : (
+                    <>
+                      renueva <b className={f.pronto ? "text-acento" : "text-texto-2"}>{f.cuando}</b>
+                    </>
+                  )}
                 </div>
                 <div className="text-atenuado text-[12px]">
                   {f.meses === 1 ? "Cumple su primer mes" : `Cumple ${f.meses} meses contigo`}
