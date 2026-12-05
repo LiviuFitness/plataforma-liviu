@@ -12,6 +12,7 @@ import { SELECT_DIETA_COMPLETA, type ComidaEstructurada } from "@/lib/dietas";
 import type { Dieta } from "@/lib/tipos";
 import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/lib/listosSubir";
 import { hoyMadrid } from "@/lib/revisionCliente";
+import { informe as calcularInforme, semanaDelInforme, type EntradaCliente } from "@/lib/informeSemanal";
 export const dynamic = "force-dynamic";
 
 const DIA = 86400000;
@@ -27,6 +28,8 @@ export default async function PaginaRevision() {
   const lunesPasado = new Date(new Date(lunes + "T00:00:00").getTime() - 7 * DIA)
     .toISOString()
     .slice(0, 10);
+  /* El informe mira la semana en curso desde el jueves; antes, la pasada */
+  const lunesInforme = semanaDelInforme(hoyISO);
   const hace6semanas = new Date(new Date().setDate(new Date().getDate() - 42)).toLocaleDateString("sv-SE");
   const hace14dias = new Date(new Date().setDate(new Date().getDate() - 14)).toISOString();
 
@@ -71,7 +74,7 @@ export default async function PaginaRevision() {
       .select(SELECT_DIETA_COMPLETA)
       .eq("activa", true)
       .not("cliente_id", "is", null),
-    supabase.from("preguntas_revision").select("id, texto, orden").eq("activa", true).order("orden"),
+    supabase.from("preguntas_revision").select("id, texto, orden, clave, titulo_corto, tipo, rotativa").order("orden"),
     supabase
       .from("respuestas_revision")
       .select("cliente_id, pregunta_id, semana, respuesta")
@@ -101,6 +104,24 @@ export default async function PaginaRevision() {
   );
 
   const textoPregunta = new Map((preguntas ?? []).map((p) => [p.id as string, p.texto as string]));
+  const preguntaPorId = new Map((preguntas ?? []).map((p) => [p.id as string, p]));
+
+  /* Nombres de todos los ejercicios con series en 4 semanas */
+  type SerieRev = { kg: number | null; reps: number | null; completada: boolean; tipo: string; ejercicio_id: string | null; ejercicio_sustituto_id: string | null };
+  const idsEj = new Set<string>();
+  for (const s of sesionesSeries ?? [])
+    for (const x of (s.series_realizadas ?? []) as SerieRev[]) {
+      const id = x.ejercicio_sustituto_id ?? x.ejercicio_id;
+      if (id) idsEj.add(id);
+    }
+  const nombresEjercicio = new Map<string, string>();
+  const listaIds = [...idsEj];
+  for (let i = 0; i < listaIds.length; i += 200) {
+    const { data } = await supabase.from("ejercicios").select("id, nombre").in("id", listaIds.slice(i, i + 200));
+    for (const e of data ?? []) nombresEjercicio.set(e.id as string, e.nombre as string);
+  }
+  const enMadrid = (t: string) => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+  const entradasInforme: EntradaCliente[] = [];
   const ordenPregunta = new Map((preguntas ?? []).map((p) => [p.id as string, p.orden as number]));
 
   /* La foto más reciente de frente de las últimas 6 semanas */
@@ -158,6 +179,39 @@ export default async function PaginaRevision() {
       .sort((a, b) => (ordenPregunta.get(a.pregunta_id) ?? 0) - (ordenPregunta.get(b.pregunta_id) ?? 0))
       .map((r) => ({ pregunta: textoPregunta.get(r.pregunta_id)!, respuesta: r.respuesta as string }));
 
+    /* Para el informe de la semana */
+    const respInforme = suyasResp.filter((r) => r.semana === lunesInforme);
+    const respuestasClave: Record<string, string> = {};
+    const textos: { titulo: string; respuesta: string }[] = [];
+    for (const r of respInforme) {
+      const p = preguntaPorId.get(r.pregunta_id);
+      if (!p) continue;
+      if (p.clave) respuestasClave[p.clave as string] = r.respuesta as string;
+      if (p.tipo === "texto" && String(r.respuesta).trim())
+        textos.push({ titulo: (p.titulo_corto as string | null) ?? (p.rotativa ? "Pregunta de la semana" : (p.texto as string)), respuesta: r.respuesta as string });
+    }
+    entradasInforme.push({
+      id: c.id as string,
+      nombre: c.nombre as string,
+      avatar: (c.avatar_url as string | null) ?? null,
+      ritmo,
+      pesos,
+      entrenos: (sesionesSeries ?? []).filter((s) => s.cliente_id === c.id).map((s) => enMadrid(s.fecha_inicio as string)),
+      objetivoEntrenos: objetivo,
+      semanaRutina: rutina ? Number(rutina.semana_actual) : null,
+      totalSemanas: Math.max(1, ...((rutina?.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana)),
+      respuestas: respuestasClave,
+      textos,
+      series: (sesionesSeries ?? [])
+        .filter((s) => s.cliente_id === c.id)
+        .flatMap((s) =>
+          ((s.series_realizadas ?? []) as SerieRev[])
+            .filter((x) => x.completada && x.tipo !== "calentamiento" && x.kg !== null && x.reps !== null && (x.ejercicio_sustituto_id ?? x.ejercicio_id))
+            .map((x) => ({ fecha: enMadrid(s.fecha_inicio as string), ejercicioId: (x.ejercicio_sustituto_id ?? x.ejercicio_id)!, kg: Number(x.kg), reps: Number(x.reps) }))
+        ),
+      nombresEjercicio,
+    });
+
     const foto = ultimaFoto.get(c.id);
     const ajuste = (ajustes ?? []).find((a) => a.cliente_id === c.id);
     const hecha = (hechas ?? []).find((h) => h.cliente_id === c.id);
@@ -199,5 +253,8 @@ export default async function PaginaRevision() {
     };
   });
 
-  return <RondaRevision fichas={fichas} hoy={hoyISO} lunes={lunes} />;
+  const { informe, porCliente } = calcularInforme(entradasInforme, lunesInforme, hoyISO, listos.length);
+  for (const f of fichas) f.suSemana = porCliente.get(f.id) ?? null;
+
+  return <RondaRevision fichas={fichas} hoy={hoyISO} lunes={lunes} informe={informe} />;
 }

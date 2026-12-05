@@ -28,6 +28,7 @@ import { subirCarga } from "@/lib/listosSubir";
 import { diasHasta, sumarSemanas } from "@/lib/revisionCliente";
 import { INFO_MACRO } from "@/lib/tipos";
 import { Pildora, type EstadoIA, type FichaRonda } from "./RondaRevision";
+import { ResumenSuSemana } from "./InformeSemanal";
 
 const CARAS = ["", "😖", "😕", "😐", "🙂", "🔥"];
 const PASO_KCAL = 25;
@@ -297,8 +298,9 @@ export default function RevisionCliente({
         titulo="CÓMO HA IDO LA SEMANA"
         Icono={TrendingDown}
         color="var(--color-turquesa)"
-        nota={ia?.datos?.resumen}
+        nota={f.suSemana ? undefined : ia?.datos?.resumen}
       >
+        {f.suSemana && <ResumenSuSemana s={f.suSemana} />}
         <div className="grid grid-cols-2 gap-2 mb-3">
           <Cifra
             titulo="Media de peso"

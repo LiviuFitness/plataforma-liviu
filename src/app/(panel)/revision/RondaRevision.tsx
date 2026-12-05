@@ -11,6 +11,8 @@ import type { Dieta } from "@/lib/tipos";
 import type { ListoParaSubir } from "@/lib/listosSubir";
 import { diasHasta, fechaRevision } from "@/lib/revisionCliente";
 import RevisionCliente from "./RevisionCliente";
+import InformeSemanal from "./InformeSemanal";
+import type { Informe, SuSemana } from "@/lib/informeSemanal";
 
 export interface FichaRonda {
   id: string;
@@ -52,6 +54,8 @@ export interface FichaRonda {
   totalSemanas: number;
   /** Revisión ya cerrada esta semana */
   hecha: { delta: number; subidas: number; nota: string | null } | null;
+  /** Su semana en el informe (paso 1) */
+  suSemana?: SuSemana | null;
 }
 
 export interface EstadoIA {
@@ -110,11 +114,13 @@ export default function RondaRevision({
   fichas,
   hoy,
   lunes,
+  informe,
 }: {
   fichas: FichaRonda[];
   /** Hoy en Madrid y el lunes de esta semana (AAAA-MM-DD) */
   hoy: string;
   lunes: string;
+  informe?: Informe;
 }) {
   const router = useRouter();
   const [abierto, setAbierto] = useState<string | null>(null);
@@ -262,6 +268,16 @@ export default function RondaRevision({
     <>
       <h1 className="h1 !mb-0.5">Revisiones</h1>
       <div className="text-atenuado text-[13.5px] mb-4">Semana del {rango}</div>
+
+      {informe && fichas.length > 0 && (
+        <InformeSemanal
+          informe={informe}
+          onAbrir={(id) => {
+            setAbierto(id);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      )}
 
       {fichas.length === 0 ? (
         <div className="tarjeta text-atenuado text-[13.5px]">No hay clientes activos que revisar.</div>

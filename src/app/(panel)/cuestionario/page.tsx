@@ -1,34 +1,33 @@
 import { redirect } from "next/navigation";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
-import GestionPreguntas from "@/componentes/GestionPreguntas";
+import GestionPreguntasRevision from "@/componentes/GestionPreguntasRevision";
 import SeccionesPanel from "@/componentes/SeccionesPanel";
-import type { PreguntaRevision } from "@/lib/tipos";
+import { lunesDe } from "@/lib/revision";
+import { hoyMadrid } from "@/lib/revisionCliente";
+import { SELECT_PREGUNTA, calendarioRotativas, type PreguntaSemanal } from "@/lib/revisionSemanal";
 
 export const dynamic = "force-dynamic";
 
-/** Preguntas del cuestionario de revisión semanal — el entrenador las
- * define aquí (no vienen fijas en el código) y el cliente las responde
- * cada semana desde Mi Progreso. */
+/** Preguntas de la revisión semanal: las 14 fijas y las «de la semana»,
+ * que salen de 2 en 2 cada sábado por turnos. */
 export default async function PaginaCuestionario() {
   const supabase = await crearClienteServidor();
   const user = await obtenerUsuario();
   if (!user) redirect("/login");
 
-  const { data: preguntas } = await supabase
-    .from("preguntas_revision")
-    .select("id, texto, orden, activa")
-    .order("orden");
+  const lunes = lunesDe(hoyMadrid(new Date().getTime()));
+  const [{ data: preguntas }, { data: rotativas }] = await Promise.all([
+    supabase.from("preguntas_revision").select(SELECT_PREGUNTA).order("orden"),
+    supabase.rpc("rotativas_de_semana", { p_semana: lunes }),
+  ]);
+  const todas = (preguntas ?? []) as unknown as PreguntaSemanal[];
+  const estaSemana = ((rotativas ?? []) as string[]).filter(Boolean);
+  const calendario = Object.fromEntries(calendarioRotativas(todas, lunes, estaSemana));
 
   return (
     <>
-    <SeccionesPanel grupo="biblioteca" />
-    <GestionPreguntas
-      tabla="preguntas_revision"
-      titulo="Cuestionario semanal"
-      subtitulo="lo que le preguntas al cliente cada semana"
-      notaPie="Solo las preguntas activas se muestran al cliente. Los clientes ven el cuestionario en Mi Progreso y lo responden una vez por semana."
-      preguntas={(preguntas ?? []) as PreguntaRevision[]}
-    />
+      <SeccionesPanel grupo="biblioteca" />
+      <GestionPreguntasRevision preguntas={todas} estaSemana={estaSemana} calendario={calendario} />
     </>
   );
 }

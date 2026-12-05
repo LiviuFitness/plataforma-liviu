@@ -11,6 +11,7 @@ import PlanRenovacion from "./PlanRenovacion";
 import PreguntasAsistente from "@/componentes/PreguntasAsistente";
 import type { SesionHistorial } from "@/lib/progresoEntreno";
 import type { Vista } from "./FichaCliente";
+import RevisionPresencial from "./RevisionPresencial";
 import {
   OBJETIVOS,
   type Alerta,
@@ -220,7 +221,12 @@ export default function TabResumen({
         ahora={ahora}
         abrir={abrir}
         adherenciaDieta={adherenciaDieta}
-        extraSeguimiento={<PreguntasAsistente clienteId={perfil.id} />}
+        extraSeguimiento={
+          <>
+            <RevisionPresencial clienteId={perfil.id} pila={perfil.nombre.split(" ")[0]} ahora={ahora} />
+            <PreguntasAsistente clienteId={perfil.id} />
+          </>
+        }
         extraPlan={
           <ProximaRevision
             clienteId={perfil.id}

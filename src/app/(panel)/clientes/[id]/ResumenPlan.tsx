@@ -3,7 +3,7 @@
 import GrupoPanel from "@/componentes/GrupoPanel";
 import { textoVisible } from "@/lib/guias";
 import { resumenMensaje } from "@/lib/fotoChat";
-import { CalendarDays, Check, ChevronRight, ClipboardList, MessageCircle, TrendingUp, UtensilsCrossed } from "lucide-react";
+import { CalendarDays, Check, ChevronRight, ClipboardList, History, MessageCircle, TrendingUp, UtensilsCrossed } from "lucide-react";
 import { IconoTarjeta, Sparkline } from "@/componentes/ui";
 import IconoMancuerna from "@/componentes/IconoMancuerna";
 import type { SesionHistorial } from "@/lib/progresoEntreno";
@@ -288,6 +288,17 @@ export default function ResumenPlan({
                   : "Un solo peso: la gráfica sale a partir del segundo."}
               </div>
             )}
+          </button>
+
+          <button className="fila w-full text-left anim-pulsable" onClick={() => abrir("historial")}>
+            <IconoTarjeta Icono={History} color="var(--color-morado)" tamano={34} />
+            <div className="flex-1 min-w-0">
+              <div className="text-[14px] font-semibold leading-tight">Historial</div>
+              <div className="text-atenuado text-[12.5px] leading-snug">
+                Semanas, medidas, salud y mesociclos anteriores
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-atenuado shrink-0" />
           </button>
 
           <button className="fila w-full text-left anim-pulsable" onClick={() => abrir("chat")}>

@@ -13,8 +13,8 @@ const DIA = 86400000;
  *  · Entreno: a quien lleva 2 días sin entrenar (y no más de 10: a partir
  *    de ahí es una conversación tuya, no un recordatorio automático).
  *  · Peso: los lunes, a quien aún no se ha pesado ese día.
- *  · Cuestionario: los domingos, a quien aún no ha contestado el de
- *    esa semana (así el lunes, en la ronda, están todas las respuestas).
+ *  · Revisión semanal: el sábado por la mañana, a todos («ya está
+ *    abierta»); el domingo, a quien aún no la ha enviado.
  *  · Cobros: al entrenador, si hoy renueva alguien que aún no ha pagado.
  *  · Ajustes de dieta: los lunes, al entrenador, quién se ha salido del
  *    ritmo de su objetivo (el ajuste en gramos le espera en la ronda).
@@ -34,6 +34,7 @@ export async function GET(request: Request) {
   const diaSemana = new Date().toLocaleDateString("en-GB", { weekday: "long", timeZone: "Europe/Madrid" });
   const esLunes = diaSemana === "Monday";
   const esDomingo = diaSemana === "Sunday";
+  const esSabado = diaSemana === "Saturday";
 
   const [{ data: clientes }, { data: sesiones }, { data: rutinas }, { data: pesosHoy }] = await Promise.all([
     db.from("profiles").select("id, nombre, fecha_alta, plan").eq("rol", "cliente").eq("estado", "activo"),
@@ -85,11 +86,12 @@ export async function GET(request: Request) {
     }));
   }
 
-  /* Cuestionario semanal, los domingos */
+  /* Revisión semanal: el sábado se abre, el domingo se recuerda */
   let enviadosRevision = 0;
-  if (esDomingo) {
+  /* Hasta el 6-dic los clientes aún contestan el Google Forms */
+  if ((esSabado || esDomingo) && hoyMadrid >= "2026-12-12") {
     const [a, m, d] = hoyMadrid.split("-").map(Number);
-    const lunes = new Date(Date.UTC(a, m - 1, d - 6)).toISOString().slice(0, 10);
+    const lunes = new Date(Date.UTC(a, m - 1, d - (esSabado ? 5 : 6))).toISOString().slice(0, 10);
     const [{ count: preguntas }, { data: respondidos }] = await Promise.all([
       db.from("preguntas_revision").select("id", { count: "exact", head: true }).eq("activa", true),
       db.from("respuestas_revision").select("cliente_id").eq("semana", lunes),
@@ -99,12 +101,20 @@ export async function GET(request: Request) {
       enviadosRevision = await enviarAvisos(
         (clientes ?? []).map((c) => c.id as string).filter((id) => !ya.has(id)),
         "revision",
-        (id) => ({
-          titulo: `¿Cómo ha ido tu semana, ${pila.get(id)}?`,
-          cuerpo: "Cuéntaselo a tu entrenador en un minuto para la revisión del lunes.",
-          url: "/mi-progreso",
-          etiqueta: "revision",
-        })
+        (id) =>
+          esSabado
+            ? {
+                titulo: `Tu revisión de la semana ya está abierta, ${pila.get(id)} 📋`,
+                cuerpo: "Tienes hasta el domingo a las 23:59. Son un par de minutos.",
+                url: "/mi-progreso?revision=1",
+                etiqueta: "revision",
+              }
+            : {
+                titulo: `¿Cómo ha ido tu semana, ${pila.get(id)}?`,
+                cuerpo: "Hoy es el último día para enviar tu revisión de la semana.",
+                url: "/mi-progreso?revision=1",
+                etiqueta: "revision",
+              }
       );
     }
   }

@@ -4,11 +4,11 @@ import { calcularRevisionSemanal, lunesDe } from "@/lib/revision";
 import { resolverFotosProgreso } from "@/lib/fotosProgreso";
 import { resolverProgresoEntreno } from "@/lib/progresoEntreno";
 import MiProgreso from "./MiProgreso";
+import { SELECT_PREGUNTA, preguntasDeLaSemana, type PreguntaSemanal } from "@/lib/revisionSemanal";
 import type {
   Habito,
   HabitoRegistro,
   Medida,
-  PreguntaRevision,
   RespuestaRevision,
   RevisionKcal,
 } from "@/lib/tipos";
@@ -49,11 +49,7 @@ export default async function PaginaMiProgreso() {
       .select("*")
       .eq("cliente_id", user.id)
       .order("creado_en", { ascending: false }),
-    supabase
-      .from("preguntas_revision")
-      .select("id, texto, orden, activa")
-      .eq("activa", true)
-      .order("orden"),
+    supabase.from("preguntas_revision").select(SELECT_PREGUNTA).order("orden"),
     supabase
       .from("respuestas_revision")
       .select("*")
@@ -95,6 +91,13 @@ export default async function PaginaMiProgreso() {
       ).length
     : 0;
 
+  /* Las 2 preguntas de la semana: se eligen la primera vez que alguien
+   * abre la revisión de esta semana y valen para todos */
+  const { data: rotativas } = await supabase.rpc("rotativas_de_semana", { p_semana: semanaActualISO });
+  const rotativasIds = ((rotativas ?? []) as string[]).filter(Boolean);
+  /* Hasta el 6-dic contestan el Google Forms: la de la app empieza el 12 */
+  const preguntasSemana = semanaActualISO < "2026-12-07" ? [] : preguntasDeLaSemana((preguntas ?? []) as unknown as PreguntaSemanal[], rotativasIds);
+
   const semanas = calcularRevisionSemanal(
     (medidas ?? []).map((m) => ({ fecha: m.fecha, peso: m.peso }))
   );
@@ -117,7 +120,8 @@ export default async function PaginaMiProgreso() {
       volumenMuscular={volumenMuscular}
       logrosDesbloqueados={(logrosPrevios ?? []).map((l) => l.clave)}
       revisiones={(revisiones ?? []) as RevisionKcal[]}
-      preguntas={(preguntas ?? []) as PreguntaRevision[]}
+      preguntas={preguntasSemana}
+      rotativasIds={rotativasIds}
       respuestasSemana={(respuestasSemana ?? []) as RespuestaRevision[]}
       semanaActualISO={semanaActualISO}
       habitos={(habitos ?? []) as Habito[]}

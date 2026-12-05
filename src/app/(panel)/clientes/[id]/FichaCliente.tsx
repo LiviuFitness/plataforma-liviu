@@ -12,6 +12,7 @@ import TabProgreso from "./TabProgreso";
 import HistorialAjustes from "./HistorialAjustes";
 import AjusteRapidoDieta from "./AjusteRapidoDieta";
 import HistorialDietas from "./HistorialDietas";
+import TabHistorial from "./TabHistorial";
 import SuplementosCliente from "./SuplementosCliente";
 import AccesoApp from "./AccesoApp";
 import { esSinAcceso } from "@/lib/accesoClientes";
@@ -45,17 +46,18 @@ import type {
   Suplemento,
 } from "@/lib/tipos";
 
-export type Vista = "entreno" | "dieta" | "progreso" | "chat";
+export type Vista = "entreno" | "dieta" | "progreso" | "chat" | "historial";
 
 const TITULOS: Record<Vista, string> = {
   entreno: "Entreno",
   dieta: "Dieta",
   progreso: "Progreso",
   chat: "Chat",
+  historial: "Historial",
 };
 
 function esVista(v: string | null): v is Vista {
-  return v === "entreno" || v === "dieta" || v === "progreso" || v === "chat";
+  return v === "entreno" || v === "dieta" || v === "progreso" || v === "chat" || v === "historial";
 }
 
 /**
@@ -356,6 +358,8 @@ export default function FichaCliente({
           onSalir={() => setViendoComoCliente(false)}
         />
       )}
+
+      {vista === "historial" && <TabHistorial clienteId={perfil.id} nombre={perfil.nombre} desde={desde} />}
 
       {/* La hoja del mesociclo, como el Excel: lo primero que se ve */}
       {vista === "entreno" && rutina && !editandoDia && !viendoComoCliente && (

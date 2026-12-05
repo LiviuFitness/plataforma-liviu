@@ -17,6 +17,7 @@ import HabitosSemana from "@/componentes/HabitosSemana";
 import ConstanciaEntrenos from "@/componentes/ConstanciaEntrenos";
 import ComparadorFotos from "@/componentes/ComparadorFotos";
 import CuestionarioSemanal from "./CuestionarioSemanal";
+import type { PreguntaSemanal } from "@/lib/revisionSemanal";
 import type { SemanaRevision } from "@/lib/revision";
 import type { PR, PuntoProgresion, SesionHistorial } from "@/lib/progresoEntreno";
 import type { VolumenMuscular } from "@/lib/musculos";
@@ -25,7 +26,6 @@ import type {
   Habito,
   HabitoRegistro,
   Medida,
-  PreguntaRevision,
   RespuestaRevision,
   RevisionKcal,
 } from "@/lib/tipos";
@@ -52,6 +52,7 @@ export default function MiProgreso({
   logrosDesbloqueados,
   revisiones,
   preguntas,
+  rotativasIds = [],
   respuestasSemana,
   semanaActualISO,
   habitos,
@@ -68,7 +69,8 @@ export default function MiProgreso({
   volumenMuscular: VolumenMuscular[];
   logrosDesbloqueados: string[];
   revisiones: RevisionKcal[];
-  preguntas: PreguntaRevision[];
+  preguntas: PreguntaSemanal[];
+  rotativasIds?: string[];
   respuestasSemana: RespuestaRevision[];
   semanaActualISO: string;
   habitos: Habito[];
@@ -142,6 +144,7 @@ export default function MiProgreso({
       <CuestionarioSemanal
         clienteId={clienteId}
         preguntas={preguntas}
+        rotativasIds={rotativasIds}
         respuestasSemana={respuestasSemana}
         semanaActualISO={semanaActualISO}
       />
