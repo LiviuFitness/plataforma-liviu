@@ -4,6 +4,7 @@ import SeccionesPanel from "@/componentes/SeccionesPanel";
 import { contadoresPanel } from "@/lib/contadoresPanel";
 import type { Perfil } from "@/lib/tipos";
 import { estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
+import { estadosAcceso } from "@/lib/accesoServidor";
 
 export const dynamic = "force-dynamic";
 
@@ -153,6 +154,12 @@ export default async function PaginaClientes() {
       : { texto: `renueva ${fechaCorta(r)}`, tono: r.enDias <= 7 ? "aviso" : "normal", enDias: r.enDias };
   }
 
+  /* Quién no ha entrado nunca en la app (los que diste de alta tú) */
+  const estados = await estadosAcceso().catch(() => ({}) as Awaited<ReturnType<typeof estadosAcceso>>);
+  const sinAcceso = ((clientes ?? []) as Perfil[]).filter(
+    (c) => c.estado === "activo" && estados[c.id] && estados[c.id].estado !== "ok"
+  ).length;
+
   return (
     <>
     <SeccionesPanel grupo="personas" contadores={contadores} />
@@ -169,6 +176,7 @@ export default async function PaginaClientes() {
       mesociclo={mesociclo}
       cambioPeso={cambioPeso}
       renovacion={renovacion}
+      sinAcceso={sinAcceso}
       conDieta={[...new Set((dietasActivas ?? []).map((d) => d.cliente_id as string))]}
     />
     </>

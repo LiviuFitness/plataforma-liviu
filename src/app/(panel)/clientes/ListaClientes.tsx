@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Megaphone, MessageCircle, Search, UserPlus } from "lucide-react";
+import { KeyRound, Megaphone, MessageCircle, Search, UserPlus } from "lucide-react";
 import { BarraMesociclo } from "@/componentes/HojaMesociclo";
 import { estadoRevision } from "@/lib/revisionCliente";
 import { estadoCliente } from "@/lib/estadoCliente";
@@ -32,6 +32,7 @@ export default function ListaClientes({
   mesociclo,
   cambioPeso,
   renovacion,
+  sinAcceso = 0,
 }: {
   clientes: Perfil[];
   adherencias: Record<string, number>;
@@ -54,6 +55,8 @@ export default function ListaClientes({
   cambioPeso: Record<string, number>;
   /** Próxima renovación sin cobrar; en rojo si ya pasó */
   renovacion: Record<string, { texto: string; tono: "normal" | "aviso" | "peligro"; enDias: number }>;
+  /** Clientes activos que aún no han entrado nunca en la app */
+  sinAcceso?: number;
 }) {
   const [busqueda, setBusqueda] = useState("");
 
@@ -157,6 +160,23 @@ export default function ListaClientes({
           </button>
         </div>
       </div>
+
+      {sinAcceso > 0 && (
+        <section className="tarjeta tarjeta-acento !p-3.5 mt-3 !mb-0">
+          <div className="flex items-start gap-2 mb-2.5">
+            <KeyRound size={16} className="text-acento shrink-0 mt-[2px]" />
+            <div className="min-w-0">
+              <div className="font-bold text-[14.5px] leading-snug">
+                {sinAcceso === 1 ? "1 cliente sin acceso a la app" : `${sinAcceso} clientes sin acceso a la app`}
+              </div>
+              <div className="text-atenuado text-[12.5px] leading-snug">Tienen todo cargado, pero aún no han entrado</div>
+            </div>
+          </div>
+          <Link href="/clientes/acceso" className="cta !mb-0 flex items-center justify-center">
+            Darles acceso
+          </Link>
+        </section>
+      )}
 
       {anadiendo && <HojaAnadirCliente onCerrar={() => setAnadiendo(false)} />}
 
