@@ -2,6 +2,7 @@ import { clienteServicio, enviarAvisos, pushDisponible } from "@/lib/push";
 import { proximaRenovacion } from "@/lib/renovaciones";
 import type { Plan } from "@/lib/tipos";
 import { calcularRevisionSemanal, ritmoPorDefecto, sugerenciaAjusteKcal } from "@/lib/revision";
+import { informeDeLaSemana, avisoDelInforme } from "@/lib/entradasInforme";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,8 @@ const DIA = 86400000;
  *    ritmo de su objetivo (el ajuste en gramos le espera en la ronda).
  *  · Fin de mesociclo: al entrenador, cuando un cliente termina la
  *    penúltima semana de su rutina (una sola vez por rutina).
+ *  · Informe semanal: los sábados, al entrenador, el resumen de la
+ *    semana con cuántos clientes hay en cada apartado (como el del Excel).
  */
 export async function GET(request: Request) {
   const secreto = process.env.CRON_SECRET;
@@ -203,6 +206,18 @@ export async function GET(request: Request) {
     }
   }
 
+  /* Informe semanal, los sábados */
+  let enviadosInforme = 0;
+  if (esSabado && idsEntrenador.length > 0) {
+    const { titulo, cuerpo } = avisoDelInforme(await informeDeLaSemana(db, hoyMadrid));
+    enviadosInforme = await enviarAvisos(idsEntrenador, "revision", () => ({
+      titulo,
+      cuerpo,
+      url: "/revision",
+      etiqueta: "informe-semanal",
+    }));
+  }
+
   /* Fin de mesociclo: terminó la penúltima semana de su rutina */
   let enviadosMesociclo = 0;
   if (idsEntrenador.length > 0) {
@@ -248,6 +263,7 @@ export async function GET(request: Request) {
   return Response.json({
     ok: true,
     ajustes: enviadosAjustes,
+    informe: enviadosInforme,
     mesociclo: enviadosMesociclo,
     entreno: enviadosEntreno,
     peso: enviadosPeso,
