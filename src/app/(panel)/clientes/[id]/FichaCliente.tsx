@@ -370,6 +370,7 @@ export default function FichaCliente({
         <SiguienteMesociclo
           rutina={rutina}
           clienteId={perfil.id}
+          nombreCliente={perfil.nombre}
           biblioteca={biblioteca}
           excluidos={ejerciciosExcluidos}
           plantillas={plantillasRutina}
