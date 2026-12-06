@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import {
   CAMPOS_PERIMETROS,
+  CAMPOS_SOLO_HISTORIAL,
   CAMPOS_TANITA,
   PERIMETROS_EXCEL,
   PLIEGUES_EXCEL,
@@ -435,11 +436,29 @@ function Medidas({ registros, presenciales }: { registros: RegistroSemanal[]; pr
       <TablaFechas
         titulo="REVISIÓN PRESENCIAL"
         pie={pie}
-        filas={[...CAMPOS_TANITA, ...CAMPOS_PERIMETROS].map((c) => ({
+        filas={[...CAMPOS_TANITA, ...CAMPOS_PERIMETROS, ...CAMPOS_SOLO_HISTORIAL].map((c) => ({
           etiqueta: c.etiqueta,
           valores: presenciales.map((p) => ({ fecha: p.fecha, v: p[c.clave] === null ? null : Number(p[c.clave]) })),
         }))}
       />
+      {presenciales.some((p) => p.notas) && (
+        <section className="tarjeta">
+          <div className="flex items-center gap-2 text-[11.5px] font-bold tracking-[0.08em] text-atenuado mb-2">
+            NOTAS DE LAS REVISIONES
+            <span className="flex-1 h-px bg-borde" />
+          </div>
+          {presenciales
+            .filter((p) => p.notas)
+            .map((p) => (
+              <div key={p.id} className="py-2 border-b border-borde last:border-0 text-[13px]">
+                <div className="font-semibold">
+                  {fechaCorta(p.fecha)} {p.fecha.slice(0, 4)}
+                </div>
+                <div className="whitespace-pre-line break-words">{p.notas}</div>
+              </div>
+            ))}
+        </section>
+      )}
       <TablaFechas
         titulo="PERÍMETROS (CM)"
         pie={pie}

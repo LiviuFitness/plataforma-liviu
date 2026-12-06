@@ -40,9 +40,12 @@ export interface RevisionPresencial {
   brazo_izq: number | null;
   cuadriceps: number | null;
   gluteo: number | null;
+  /** Solo en las tomas traídas de sus hojas antiguas de medidas (el formulario no lo pide). */
+  pliegue_abdominal: number | null;
+  notas: string | null;
 }
 
-export type CampoPresencial = Exclude<keyof RevisionPresencial, "id" | "fecha">;
+export type CampoPresencial = Exclude<keyof RevisionPresencial, "id" | "fecha" | "notas">;
 
 export const CAMPOS_TANITA: { clave: CampoPresencial; etiqueta: string }[] = [
   { clave: "grasa_pct", etiqueta: "% grasa corporal" },
@@ -55,6 +58,10 @@ export const CAMPOS_PERIMETROS: { clave: CampoPresencial; etiqueta: string }[] =
   { clave: "brazo_izq", etiqueta: "Brazo izq. contraído" },
   { clave: "cuadriceps", etiqueta: "Cuádriceps" },
   { clave: "gluteo", etiqueta: "Glúteo" },
+];
+/** Medidas antiguas que el formulario no pide pero que se ven en el historial. */
+export const CAMPOS_SOLO_HISTORIAL: { clave: CampoPresencial; etiqueta: string }[] = [
+  { clave: "pliegue_abdominal", etiqueta: "Pliegue abdominal (mm)" },
 ];
 
 /** Columnas del Excel (REGISTRO SEMANAL) que son la misma medida que la
