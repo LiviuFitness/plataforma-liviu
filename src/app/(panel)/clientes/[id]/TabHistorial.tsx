@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import {
   CAMPOS_PERIMETROS,
-  CAMPOS_SOLO_HISTORIAL,
+  CAMPOS_PLIEGUES,
   CAMPOS_TANITA,
   PERIMETROS_EXCEL,
   PLIEGUES_EXCEL,
@@ -436,7 +436,7 @@ function Medidas({ registros, presenciales }: { registros: RegistroSemanal[]; pr
       <TablaFechas
         titulo="REVISIÓN PRESENCIAL"
         pie={pie}
-        filas={[...CAMPOS_TANITA, ...CAMPOS_PERIMETROS, ...CAMPOS_SOLO_HISTORIAL].map((c) => ({
+        filas={[...CAMPOS_TANITA, ...CAMPOS_PERIMETROS, ...CAMPOS_PLIEGUES].map((c) => (c.clave === "pliegue_abdominal" ? { ...c, etiqueta: "Pliegue abdominal (mm)" } : c)).map((c) => ({
           etiqueta: c.etiqueta,
           valores: presenciales.map((p) => ({ fecha: p.fecha, v: p[c.clave] === null ? null : Number(p[c.clave]) })),
         }))}

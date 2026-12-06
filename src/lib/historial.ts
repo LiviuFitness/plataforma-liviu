@@ -40,7 +40,7 @@ export interface RevisionPresencial {
   brazo_izq: number | null;
   cuadriceps: number | null;
   gluteo: number | null;
-  /** Solo en las tomas traídas de sus hojas antiguas de medidas (el formulario no lo pide). */
+  /** En mm */
   pliegue_abdominal: number | null;
   notas: string | null;
 }
@@ -59,9 +59,9 @@ export const CAMPOS_PERIMETROS: { clave: CampoPresencial; etiqueta: string }[] =
   { clave: "cuadriceps", etiqueta: "Cuádriceps" },
   { clave: "gluteo", etiqueta: "Glúteo" },
 ];
-/** Medidas antiguas que el formulario no pide pero que se ven en el historial. */
-export const CAMPOS_SOLO_HISTORIAL: { clave: CampoPresencial; etiqueta: string }[] = [
-  { clave: "pliegue_abdominal", etiqueta: "Pliegue abdominal (mm)" },
+/** Pliegues que se miden en la revisión presencial (mm). */
+export const CAMPOS_PLIEGUES: { clave: CampoPresencial; etiqueta: string }[] = [
+  { clave: "pliegue_abdominal", etiqueta: "Pliegue abdominal" },
 ];
 
 /** Columnas del Excel (REGISTRO SEMANAL) que son la misma medida que la

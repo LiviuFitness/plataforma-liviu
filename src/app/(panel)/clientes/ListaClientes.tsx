@@ -14,7 +14,7 @@ type Filtro = "todos" | "atencion" | "revision" | "renuevan" | "sin-rutina" | "s
 
 const ANILLO = { riesgo: "var(--color-peligro)", atencion: "var(--color-aviso)", "al-dia": "var(--color-verde)" } as const;
 const ORDEN_NIVEL = { riesgo: 0, atencion: 1, "al-dia": 2 } as const;
-const COLUMNAS = "minmax(0,1fr) 74px 44px 52px";
+const COLUMNAS = "minmax(0,1fr) 38px 62px 62px";
 
 /** Listado de clientes con buscador y filtros. Las invitaciones tienen
  * su propia pantalla, en la segunda fila de navegación. */
@@ -30,7 +30,8 @@ export default function ListaClientes({
   sinEntrenarSemana,
   hoy,
   mesociclo,
-  cambioPeso,
+  mesos,
+  pesoSemana,
   renovacion,
   sinAcceso = 0,
 }: {
@@ -51,8 +52,11 @@ export default function ListaClientes({
   hoy: string;
   /** Semana en curso y semanas de su rutina activa */
   mesociclo: Record<string, { semana: number; total: number }>;
-  /** Kilos: media de los últimos 7 días menos la de los 7 anteriores */
-  cambioPeso: Record<string, number>;
+  /** Cuántos mesociclos lleva contigo */
+  mesos: Record<string, number>;
+  /** Media de peso de esta semana (o de la pasada, si aún no se ha pesado)
+   * y su cambio en % frente a la anterior; bien = va hacia su objetivo */
+  pesoSemana: Record<string, { media: number; cambioPct: number | null; pasada: boolean; bien: boolean | null }>;
   /** Próxima renovación sin cobrar; en rojo si ya pasó */
   renovacion: Record<string, { texto: string; tono: "normal" | "aviso" | "peligro"; enDias: number }>;
   /** Clientes activos que aún no han entrado nunca en la app */
@@ -250,9 +254,9 @@ export default function ListaClientes({
               style={{ gridTemplateColumns: COLUMNAS }}
             >
               <span>Cliente</span>
-              <span>Mesociclo</span>
-              <span className="text-right">Adh.</span>
-              <span className="text-right">Peso 7 d</span>
+              <span className="text-center">Mesos</span>
+              <span>Micro</span>
+              <span className="text-right">Peso</span>
             </div>
             {filtrados
               .slice()
@@ -261,7 +265,7 @@ export default function ListaClientes({
                   ? (renovacion[a.c.id]?.enDias ?? 99) - (renovacion[b.c.id]?.enDias ?? 99)
                   : Number(b.activo) - Number(a.activo) || ORDEN_NIVEL[a.estado.nivel] - ORDEN_NIVEL[b.estado.nivel]
               )
-              .map(({ c, dias, adh, estado, activo, sinRutina, sinDieta, revision }) => {
+              .map(({ c, dias, estado, activo, sinRutina, sinDieta, revision }) => {
                 const actividad =
                   dias === undefined ? "Sin sesiones" : dias === 0 ? "Entrenó hoy" : dias === 1 ? "Entrenó ayer" : `Hace ${dias} días`;
                 const aviso = !activo
@@ -280,8 +284,7 @@ export default function ListaClientes({
                             ? estado.motivo
                             : null;
                 const meso = mesociclo[c.id];
-                const pct = adh ?? null;
-                const peso = cambioPeso[c.id];
+                const peso = pesoSemana[c.id];
                 return (
                   <Link
                     key={c.id}
@@ -331,6 +334,7 @@ export default function ListaClientes({
                         </div>
                       </div>
                     </div>
+                    <div className="text-center text-[17px] font-bold tabular-nums">{mesos[c.id] ?? <span className="text-atenuado text-[11.5px]">–</span>}</div>
                     <div className="min-w-0">
                       {meso ? (
                         <>
@@ -344,23 +348,28 @@ export default function ListaClientes({
                         <span className="text-atenuado text-[11.5px]">–</span>
                       )}
                     </div>
-                    <div
-                      className="text-right text-[13px] font-bold tabular-nums"
-                      style={{
-                        color:
-                          pct === null || !activo
-                            ? "var(--color-atenuado)"
-                            : pct >= 85
-                              ? "var(--color-verde)"
-                              : pct >= 60
-                                ? "var(--color-aviso)"
-                                : "var(--color-peligro)",
-                      }}
-                    >
-                      {pct === null ? "–" : `${pct}%`}
-                    </div>
-                    <div className="text-right text-[13px] tabular-nums font-semibold text-texto-2">
-                      {peso === undefined ? "–" : `${peso > 0 ? "+" : peso < 0 ? "−" : ""}${String(Math.abs(peso)).replace(".", ",")}`}
+                    <div className="text-right tabular-nums">
+                      {!peso ? (
+                        <span className="text-atenuado text-[13px] font-bold">–</span>
+                      ) : (
+                        <>
+                          <div className={`text-[13.5px] leading-tight ${peso.pasada ? "text-atenuado font-semibold" : "font-bold"}`}>
+                            {String(peso.media.toFixed(1)).replace(".", ",")}
+                          </div>
+                          <div
+                            className="text-[10.5px] font-semibold leading-tight"
+                            style={{
+                              color: peso.pasada || peso.bien === null ? "var(--color-atenuado)" : peso.bien ? "var(--color-verde)" : "var(--color-peligro)",
+                            }}
+                          >
+                            {peso.pasada
+                              ? "sem. pasada"
+                              : peso.cambioPct === null
+                                ? ""
+                                : `${peso.cambioPct > 0 ? "+" : peso.cambioPct < 0 ? "−" : ""}${Math.abs(peso.cambioPct).toFixed(2).replace(".", ",")} %`}
+                          </div>
+                        </>
+                      )}
                     </div>
                   </Link>
                 );

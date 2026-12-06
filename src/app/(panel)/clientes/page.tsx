@@ -5,6 +5,7 @@ import { contadoresPanel } from "@/lib/contadoresPanel";
 import type { Perfil } from "@/lib/tipos";
 import { estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
 import { estadosAcceso } from "@/lib/accesoServidor";
+import { ritmoPorDefecto } from "@/lib/revision";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function PaginaClientes() {
      * falta la rutina o la dieta" es la pregunta del día. */
     supabase
       .from("rutinas")
-      .select("cliente_id, semana_actual, rutina_dias ( semana )")
+      .select("cliente_id, nombre, semana_actual, rutina_dias ( semana )")
       .eq("activa", true)
       .not("cliente_id", "is", null),
     supabase
@@ -56,15 +57,24 @@ export default async function PaginaClientes() {
     supabase.from("pagos").select("cliente_id, fecha"),
     contadoresPanel(supabase),
   ]);
+  /* Cuántos mesociclos (bloques de entreno) lleva cada uno contigo */
+  const { data: todasRutinas } = await supabase.from("rutinas").select("cliente_id").not("cliente_id", "is", null);
 
-  /* Pesos de las dos últimas semanas: el cambio de la media de 7 días */
-  const hace14 = new Date();
-  hace14.setDate(hace14.getDate() - 14);
+  /* Pesos de las 3 últimas semanas (de lunes a domingo, hora de Madrid):
+   * la media de esta semana frente a la anterior, como en el Excel */
+  const hoyISO = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+  const diaISO = (iso: string, n: number) => {
+    const d = new Date(`${iso}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const lunes = diaISO(hoyISO, -((new Date(`${hoyISO}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const lunesPasado = diaISO(lunes, -7);
   const { data: pesos } = await supabase
     .from("medidas")
     .select("cliente_id, fecha, peso")
     .not("peso", "is", null)
-    .gte("fecha", hace14.toLocaleDateString("sv-SE"));
+    .gte("fecha", lunesPasado);
 
   /* Una sola lectura del reloj para toda la pantalla: los días sin
    * entrenar y los días desde el alta se cuentan contra el mismo
@@ -124,19 +134,40 @@ export default async function PaginaClientes() {
     const total = Math.max(1, ...((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
     mesociclo[r.cliente_id as string] = { semana: Math.min(r.semana_actual as number, total), total };
   }
+  /* Nº de mesociclos: el del nombre del actual («Mesociclo 7») o, si se
+   * han hecho más bloques (full body de verano…), los que tiene */
+  const cuantas = new Map<string, number>();
+  for (const r of todasRutinas ?? []) cuantas.set(r.cliente_id as string, (cuantas.get(r.cliente_id as string) ?? 0) + 1);
+  const mesos: Record<string, number> = {};
+  for (const [id, n] of cuantas) mesos[id] = n;
+  for (const r of rutinasActivas ?? []) {
+    const num = Number(String(r.nombre).match(/mesociclo\s*(\d+)/i)?.[1] ?? 0);
+    mesos[r.cliente_id as string] = Math.max(num, cuantas.get(r.cliente_id as string) ?? 1);
+  }
 
-  /* Peso: media de los últimos 7 días menos la de los 7 anteriores */
-  const corte = new Date(ahora - 7 * 86400000).toLocaleDateString("sv-SE");
+  /* Peso: media de esta semana y su cambio (en %) frente a la anterior.
+   * Si esta semana aún no se ha pesado, la media de la pasada, en gris. */
   const acum = new Map<string, { a: number[]; b: number[] }>();
   for (const m of pesos ?? []) {
     const x = acum.get(m.cliente_id) ?? { a: [], b: [] };
-    (m.fecha >= corte ? x.a : x.b).push(Number(m.peso));
+    (m.fecha >= lunes ? x.a : x.b).push(Number(m.peso));
     acum.set(m.cliente_id, x);
   }
   const media = (v: number[]) => v.reduce((s, n) => s + n, 0) / v.length;
-  const cambioPeso: Record<string, number> = {};
-  for (const [id, { a, b }] of acum) {
-    if (a.length && b.length) cambioPeso[id] = Math.round((media(a) - media(b)) * 10) / 10;
+  const pesoSemana: Record<string, { media: number; cambioPct: number | null; pasada: boolean; bien: boolean | null }> = {};
+  for (const c of (clientes ?? []) as Perfil[]) {
+    const x = acum.get(c.id);
+    if (!x) continue;
+    const ritmo = c.objetivo_ritmo_semanal_pct ?? ritmoPorDefecto(c.objetivo);
+    if (x.a.length) {
+      const m = media(x.a);
+      const cambioPct = x.b.length ? Math.round(((m - media(x.b)) / media(x.b)) * 10000) / 100 : null;
+      const bien =
+        cambioPct === null ? null : ritmo < 0 ? cambioPct <= -0.1 : ritmo > 0 ? cambioPct >= 0.1 : Math.abs(cambioPct) <= 0.5;
+      pesoSemana[c.id] = { media: Math.round(m * 10) / 10, cambioPct, pasada: false, bien };
+    } else if (x.b.length) {
+      pesoSemana[c.id] = { media: Math.round(media(x.b) * 10) / 10, cambioPct: null, pasada: true, bien: null };
+    }
   }
 
   /* Renovación: cada cobro apuntado cubre una (lib/renovaciones) */
@@ -174,7 +205,8 @@ export default async function PaginaClientes() {
       hoy={new Date(ahora).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" })}
       conRutina={[...new Set((rutinasActivas ?? []).map((r) => r.cliente_id as string))]}
       mesociclo={mesociclo}
-      cambioPeso={cambioPeso}
+      pesoSemana={pesoSemana}
+      mesos={mesos}
       renovacion={renovacion}
       sinAcceso={sinAcceso}
       conDieta={[...new Set((dietasActivas ?? []).map((d) => d.cliente_id as string))]}
