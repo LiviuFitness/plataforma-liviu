@@ -449,6 +449,8 @@ export default function FichaCliente({
             }
             clienteId={perfil.id}
             alimentos={alimentos}
+            alternativas={alternativas}
+            numeroActual={Math.max(0, ...historialDietas.map((d) => d.numero ?? 0))}
             excluidos={excluidos}
             autoCalculo={{
               pesoKg: (() => {
