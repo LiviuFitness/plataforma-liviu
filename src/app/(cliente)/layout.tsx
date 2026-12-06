@@ -73,7 +73,7 @@ export default async function LayoutCliente({
           * pestañas, y aquí arriba es donde se busca. El botón de salir
           * no se pierde: vive dentro de Perfil, que además es donde uno
           * lo va a buscar de verdad. */}
-        <header className="md:hidden flex justify-between items-center px-[18px] pt-4 pb-2.5 sticky top-0 z-10 cabecera-solida border-b border-borde">
+        <header className="md:hidden flex justify-between items-center px-[18px] pt-4 pb-2.5 sticky top-0 z-30 cabecera-solida border-b border-borde">
           <Logo tamano={38} />
           <Link
             href="/perfil"
