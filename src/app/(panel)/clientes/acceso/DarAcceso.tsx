@@ -61,7 +61,7 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
     .sort((a, b) => b.entro!.localeCompare(a.entro!));
 
   const [correos, setCorreos] = useState<Record<string, string>>(() =>
-    Object.fromEntries(porDar.map((f) => [f.id, f.email ?? ""]))
+    Object.fromEntries([...porDar, ...dentro].map((f) => [f.id, f.email ?? ""]))
   );
   const [pegado, setPegado] = useState("");
   const [noCasadas, setNoCasadas] = useState<string[] | null>(null);
@@ -169,6 +169,30 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
     return valido(f.id) ? <span className="badge text-verde">Listo</span> : <span className="badge text-peligro">Correo mal escrito</span>;
   }
 
+  function panelEnlace(f: FilaAcceso) {
+    if (!enlaces[f.id]) return null;
+    return (
+          <div className="mt-2 rounded-xl border border-borde-2 p-2.5 text-[12.5px]">
+            <div className="text-texto-2 mb-2">
+              Enlace listo para {pila(f.nombre)}. Si lo abre tarde y ha caducado, pide otro. Pedir otro (o reenviar el email) anula este.
+            </div>
+            <div className="flex gap-1.5">
+              <a
+                className="mini !w-auto flex-1 !h-[38px] flex items-center justify-center gap-1.5 text-verde"
+                href={`https://wa.me/?text=${encodeURIComponent(mensajeWa(f))}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <MessageCircle size={14} /> Abrir WhatsApp
+              </a>
+              <button className="mini !w-auto flex-1 !h-[38px] flex items-center justify-center gap-1.5" onClick={() => copiar(f)}>
+                {copiado === f.id ? <Check size={14} /> : <Copy size={14} />} {copiado === f.id ? "Copiado" : "Copiar mensaje"}
+              </button>
+            </div>
+          </div>
+    );
+  }
+
   function fila(f: FilaAcceso) {
     const r = resultado[f.id];
     const ocupado = enviando !== null;
@@ -210,26 +234,7 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
             <Send size={13} /> {r?.tipo === "ok" ? "Reenviar otra vez" : "Reenviar email"}
           </button>
         )}
-        {enlaces[f.id] && (
-          <div className="mt-2 rounded-xl border border-borde-2 p-2.5 text-[12.5px]">
-            <div className="text-texto-2 mb-2">
-              Enlace listo para {pila(f.nombre)}. Si lo abre tarde y ha caducado, pide otro. Pedir otro (o reenviar el email) anula este.
-            </div>
-            <div className="flex gap-1.5">
-              <a
-                className="mini !w-auto flex-1 !h-[38px] flex items-center justify-center gap-1.5 text-verde"
-                href={`https://wa.me/?text=${encodeURIComponent(mensajeWa(f))}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <MessageCircle size={14} /> Abrir WhatsApp
-              </a>
-              <button className="mini !w-auto flex-1 !h-[38px] flex items-center justify-center gap-1.5" onClick={() => copiar(f)}>
-                {copiado === f.id ? <Check size={14} /> : <Copy size={14} />} {copiado === f.id ? "Copiado" : "Copiar mensaje"}
-              </button>
-            </div>
-          </div>
-        )}
+        {panelEnlace(f)}
       </div>
     );
   }
@@ -298,13 +303,38 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
       {dentro.length > 0 && (
         <section className="tarjeta">
           <div className="titulo-seccion">YA HAN ENTRADO</div>
-          {dentro.slice(0, 10).map((f) => (
-            <div key={f.id} className="flex items-center justify-between gap-2 py-2 border-b border-borde last:border-0">
-              <b className="text-[14px] min-w-0 break-words">{f.nombre}</b>
-              <span className="badge text-verde whitespace-nowrap">Entró {cuando(f.entro!)}</span>
-            </div>
-          ))}
-          {dentro.length > 10 && <div className="text-atenuado text-[12.5px] mt-1">… y {dentro.length - 10} más</div>}
+          <div className="text-atenuado text-[12.5px] leading-snug mb-1">
+            Si alguno no consigue entrar (no llegó a crear su contraseña), pulsa el botón verde y mándale un enlace nuevo.
+          </div>
+          {dentro.map((f) => {
+            const r = resultado[f.id];
+            return (
+              <div key={f.id} className="py-2 border-b border-borde last:border-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <b className="text-[14px] break-words">{f.nombre}</b>
+                    <div className="text-verde text-[12.5px]">Entró {cuando(f.entro!)}</div>
+                  </div>
+                  <button
+                    className="mini !w-[44px] !h-[40px] shrink-0 text-verde flex items-center justify-center"
+                    onClick={() => pedirEnlace(f)}
+                    disabled={enviando !== null}
+                    aria-label={`Enlace nuevo de acceso de ${pila(f.nombre)} para WhatsApp`}
+                    title="Enlace nuevo para WhatsApp"
+                  >
+                    <MessageCircle size={18} />
+                  </button>
+                </div>
+                {r && r.tipo !== "ok" && (
+                  <div className="text-peligro text-[12.5px] mt-1.5 flex items-start gap-1.5">
+                    <AlertCircle size={13} className="shrink-0 mt-[3px]" />
+                    <span className="min-w-0">{r.texto}</span>
+                  </div>
+                )}
+                {panelEnlace(f)}
+              </div>
+            );
+          })}
         </section>
       )}
 

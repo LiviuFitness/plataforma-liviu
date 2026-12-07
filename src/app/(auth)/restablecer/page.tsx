@@ -1,13 +1,23 @@
 "use client";
 
 import { AlertCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { Logo } from "@/componentes/ui";
 
-export default function PaginaRestablecer() {
+export default function PaginaRestablecer({
+  searchParams,
+}: {
+  searchParams: Promise<{ token_hash?: string; type?: string }>;
+}) {
+  const { token_hash } = use(searchParams);
   const router = useRouter();
+  /* Enlace nuevo (?token_hash=…): el token no se gasta al abrir la
+   * página (vista previa de WhatsApp, escáner del correo, doble toque),
+   * solo al pulsar «Crear mi contraseña». */
+  const [abierto, setAbierto] = useState(!token_hash);
+  const [abriendo, setAbriendo] = useState(false);
   const [contrasena, setContrasena] = useState("");
   const [repetida, setRepetida] = useState("");
   const [error, setError] = useState("");
@@ -30,6 +40,20 @@ export default function PaginaRestablecer() {
         window.history.replaceState(null, "", window.location.pathname);
       });
   }, []);
+
+  async function abrir() {
+    if (!token_hash) return;
+    setError("");
+    setAbriendo(true);
+    const { error: e } = await crearClienteNavegador().auth.verifyOtp({ type: "recovery", token_hash });
+    setAbriendo(false);
+    if (e) {
+      setError("Este enlace ya se usó o ha caducado. Pídele a tu entrenador uno nuevo.");
+      return;
+    }
+    window.history.replaceState(null, "", window.location.pathname);
+    setAbierto(true);
+  }
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +86,20 @@ export default function PaginaRestablecer() {
         <Logo tamano={80} />
       </div>
 
+      {!abierto ? (
+        <div className="tarjeta text-center">
+          <div className="titulo-tarjeta">BIENVENIDO A LIVFIT</div>
+          <p className="text-texto-2 text-[14.5px] mb-4">
+            Ya tienes tu rutina, tu dieta y tu historial dentro. Crea tu contraseña para entrar.
+          </p>
+          {error && (
+            <div className="text-peligro text-[13.5px] mb-3 flex items-start gap-1.5 text-left"><AlertCircle size={14} className="shrink-0 mt-[3px]" /><span className="min-w-0">{error}</span></div>
+          )}
+          <button className="cta" type="button" onClick={abrir} disabled={abriendo}>
+            {abriendo ? "Abriendo…" : "Crear mi contraseña"}
+          </button>
+        </div>
+      ) : (
       <form onSubmit={guardar} className="tarjeta">
         <div className="titulo-tarjeta">NUEVA CONTRASEÑA</div>
         <input
@@ -89,6 +127,7 @@ export default function PaginaRestablecer() {
           {cargando ? "Guardando…" : "Guardar y entrar"}
         </button>
       </form>
+      )}
     </div>
   );
 }

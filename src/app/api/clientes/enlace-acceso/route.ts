@@ -7,8 +7,10 @@ export const dynamic = "force-dynamic";
 /**
  * El enlace de acceso para mandarlo tú por WhatsApp (sin email): le
  * guarda su correo, que es con el que entrará después, y devuelve el
- * mismo enlace que llevaría el email para crear la contraseña. No envía
- * nada. Pedir uno nuevo anula el anterior (y el del email).
+ * enlace a nuestra página /restablecer con el token sin gastar: solo se
+ * gasta cuando el cliente pulsa «Crear mi contraseña», así la vista
+ * previa de WhatsApp o un doble toque no lo caducan. No envía nada.
+ * Pedir uno nuevo anula el anterior (y el del email).
  */
 export async function POST(request: Request) {
   if (!(await soyEntrenador())) return Response.json({ error: "Solo el entrenador" }, { status: 403 });
@@ -27,8 +29,10 @@ export async function POST(request: Request) {
     email: correo,
     options: { redirectTo: `${new URL(request.url).origin}/restablecer` },
   });
-  if (error || !data.properties?.action_link) {
+  const hash = data?.properties?.hashed_token;
+  if (error || !hash) {
     return Response.json({ error: "No se ha podido crear el enlace. Inténtalo de nuevo." }, { status: 500 });
   }
-  return Response.json({ enlace: data.properties.action_link });
+  const origen = new URL(request.url).origin;
+  return Response.json({ enlace: `${origen}/restablecer?token_hash=${encodeURIComponent(hash)}&type=recovery` });
 }
