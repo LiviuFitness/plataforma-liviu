@@ -5,6 +5,8 @@ import type { PreguntaAlta } from "@/lib/tipos";
 
 export const dynamic = "force-dynamic";
 
+const fechaHaceDias = (dias: number) => new Date(Date.now() - dias * 86400000).toLocaleDateString("sv-SE");
+
 /**
  * Onboarding del cliente (estilo Hevy): al entrar por primera vez,
  * completa sus datos físicos él mismo. Alimenta directamente el
@@ -18,7 +20,7 @@ export default async function PaginaOnboarding() {
   const [{ data: perfil }, { data: preguntasAlta }] = await Promise.all([
     supabase
       .from("profiles")
-      .select("rol, nombre, consentimiento_salud, fecha_nacimiento, altura_cm, sexo")
+      .select("rol, nombre, consentimiento_salud, fecha_nacimiento, altura_cm, sexo, fecha_alta")
       .eq("id", user.id)
       .maybeSingle(),
     supabase
@@ -37,10 +39,20 @@ export default async function PaginaOnboarding() {
     redirect("/inicio");
   }
 
+  /* Las preguntas de alta son para quien empieza de cero: a quien ya
+   * llevaba tiempo contigo (alta de hace más de un mes o con entrenos
+   * apuntados, como los traídos del Excel) solo se le piden sus datos. */
+  const { count: entrenos } = await supabase
+    .from("sesiones")
+    .select("id", { count: "exact", head: true })
+    .eq("cliente_id", user.id);
+  const haceUnMes = fechaHaceDias(30);
+  const antiguo = (entrenos ?? 0) > 0 || (!!perfil.fecha_alta && String(perfil.fecha_alta).slice(0, 10) < haceUnMes);
+
   return (
     <OnboardingCliente
       nombre={perfil.nombre}
-      preguntasAlta={(preguntasAlta ?? []) as PreguntaAlta[]}
+      preguntasAlta={antiguo ? [] : ((preguntasAlta ?? []) as PreguntaAlta[])}
     />
   );
 }
