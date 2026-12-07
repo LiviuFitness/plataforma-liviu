@@ -80,6 +80,7 @@ export default async function PaginaFichaCliente({
     { data: mesoPreparado },
     { data: historialDietas },
     { data: suplementos },
+    { data: todasEtiquetas },
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", id).maybeSingle(),
     supabase
@@ -213,6 +214,7 @@ export default async function PaginaFichaCliente({
       .eq("es_plantilla", false)
       .order("creada_en", { ascending: false }),
     supabase.from("suplementos").select("id, cliente_id, nombre, pauta, orden").eq("cliente_id", id).order("orden").order("creado_en"),
+    supabase.from("cliente_etiquetas").select("cliente_id, texto, color").order("creado_en"),
   ]);
 
   if (!perfil) notFound();
@@ -284,6 +286,8 @@ export default async function PaginaFichaCliente({
       alternativas={(alternativas ?? []) as Alternativa[]}
       respuestasRapidas={(respuestasRapidas ?? []).map((r) => r.texto as string)}
       notas={(notas ?? []) as NotaCliente[]}
+      etiquetas={(todasEtiquetas ?? []).filter((e) => e.cliente_id === id).map((e) => ({ texto: e.texto as string, color: e.color as string }))}
+      etiquetasUsadas={[...new Set((todasEtiquetas ?? []).map((e) => e.texto as string))]}
       guias={(guias ?? []) as { id: string; titulo: string }[]}
       mesoPreparado={(mesoPreparado as { id: string; nombre: string } | null) ?? null}
       historialDietas={(historialDietas ?? []) as DietaHistorial[]}

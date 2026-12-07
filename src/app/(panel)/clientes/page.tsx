@@ -23,6 +23,7 @@ export default async function PaginaClientes() {
     { data: dietasActivas },
     { data: pagos },
     contadores,
+    { data: etiquetasBruto },
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -56,6 +57,7 @@ export default async function PaginaClientes() {
       .not("cliente_id", "is", null),
     supabase.from("pagos").select("cliente_id, fecha"),
     contadoresPanel(supabase),
+    supabase.from("cliente_etiquetas").select("cliente_id, texto, color").order("creado_en"),
   ]);
   /* Cuántos mesociclos (bloques de entreno) lleva cada uno contigo */
   const { data: todasRutinas } = await supabase.from("rutinas").select("cliente_id").not("cliente_id", "is", null);
@@ -210,6 +212,10 @@ export default async function PaginaClientes() {
       renovacion={renovacion}
       sinAcceso={sinAcceso}
       conDieta={[...new Set((dietasActivas ?? []).map((d) => d.cliente_id as string))]}
+      etiquetas={(etiquetasBruto ?? []).reduce<Record<string, { texto: string; color: string }[]>>((m, e) => {
+        (m[e.cliente_id as string] ??= []).push({ texto: e.texto as string, color: e.color as string });
+        return m;
+      }, {})}
     />
     </>
   );

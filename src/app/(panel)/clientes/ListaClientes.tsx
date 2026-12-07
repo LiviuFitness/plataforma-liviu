@@ -9,8 +9,9 @@ import { estadoCliente } from "@/lib/estadoCliente";
 import HojaMensajeVarios from "@/componentes/HojaMensajeVarios";
 import HojaAnadirCliente from "./HojaAnadirCliente";
 import type { Perfil } from "@/lib/tipos";
+import { CLASE_ETIQUETA } from "./[id]/PausaEtiquetas";
 
-type Filtro = "todos" | "atencion" | "revision" | "renuevan" | "sin-rutina" | "sin-dieta" | "inactivos";
+type Filtro = "todos" | "atencion" | "revision" | "renuevan" | "sin-rutina" | "sin-dieta" | "inactivos" | `etq:${string}`;
 
 const ANILLO = { riesgo: "var(--color-peligro)", atencion: "var(--color-aviso)", "al-dia": "var(--color-verde)" } as const;
 const ORDEN_NIVEL = { riesgo: 0, atencion: 1, "al-dia": 2 } as const;
@@ -34,6 +35,7 @@ export default function ListaClientes({
   pesoSemana,
   renovacion,
   sinAcceso = 0,
+  etiquetas = {},
 }: {
   clientes: Perfil[];
   adherencias: Record<string, number>;
@@ -61,6 +63,8 @@ export default function ListaClientes({
   renovacion: Record<string, { texto: string; tono: "normal" | "aviso" | "peligro"; enDias: number }>;
   /** Clientes activos que aún no han entrado nunca en la app */
   sinAcceso?: number;
+  /** Etiquetas de cada cliente (solo las ves tú) */
+  etiquetas?: Record<string, { texto: string; color: string }[]>;
 }) {
   const [busqueda, setBusqueda] = useState("");
 
@@ -111,6 +115,9 @@ export default function ListaClientes({
   ];
 
   const nInactivos = filas.filter((f) => !f.activo).length;
+  const cuentaEtq = new Map<string, number>();
+  for (const f of filas) for (const e of etiquetas[f.c.id] ?? []) cuentaEtq.set(e.texto, (cuentaEtq.get(e.texto) ?? 0) + 1);
+  const etiquetasUsadas = [...cuentaEtq.entries()].sort((a, b) => b[1] - a[1]);
   const texto = busqueda.trim().toLowerCase();
   const filtrados = filas.filter((f) => {
     /* Buscando por nombre se busca en todos: si escribes "Dani" es que
@@ -130,6 +137,7 @@ export default function ListaClientes({
       case "inactivos":
         return !f.activo;
       default:
+        if (filtro.startsWith("etq:")) return (etiquetas[f.c.id] ?? []).some((e) => e.texto === filtro.slice(4));
         return f.activo;
     }
   });
@@ -227,6 +235,11 @@ export default function ListaClientes({
               onClick={() => setFiltro(f.clave)}
             >
               {f.etiqueta} <span className="opacity-70 tabular-nums">{f.n}</span>
+            </button>
+          ))}
+          {etiquetasUsadas.map(([t, n]) => (
+            <button key={t} className={`chip ${filtro === `etq:${t}` ? "chip-activo" : ""}`} onClick={() => setFiltro(`etq:${t}`)}>
+              {t} <span className="opacity-70 tabular-nums">{n}</span>
             </button>
           ))}
         </div>
@@ -332,6 +345,20 @@ export default function ListaClientes({
                             </span>
                           )}
                         </div>
+                        {(c.estado === "pausado" || (etiquetas[c.id] ?? []).length > 0) && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {c.estado === "pausado" && (c.pausa_motivo || c.pausa_hasta) && (
+                              <span className="rounded-full px-1.5 py-px text-[10.5px] font-semibold bg-[#a98be8]/15 text-[#a98be8] break-words">
+                                ⏸ {[c.pausa_motivo, c.pausa_hasta ? `hasta ${new Date(`${c.pausa_hasta}T12:00:00Z`).toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "")}` : null].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                            {(etiquetas[c.id] ?? []).map((e) => (
+                              <span key={e.texto} className={`rounded-full px-1.5 py-px text-[10.5px] font-semibold break-words ${CLASE_ETIQUETA[e.color] ?? CLASE_ETIQUETA.azul}`}>
+                                {e.texto}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="text-center text-[17px] font-bold tabular-nums">{mesos[c.id] ?? <span className="text-atenuado text-[11.5px]">–</span>}</div>

@@ -28,6 +28,7 @@ import ListaArranque, { type PasoArranque } from "./ListaArranque";
 import type { Alimento, Alternativa, ComidaEstructurada } from "@/lib/dietas";
 import type { ProgresoEntreno } from "@/lib/progresoEntreno";
 import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
+import PausaEtiquetas, { type Etiqueta } from "./PausaEtiquetas";
 import type {
   Alerta,
   Dieta,
@@ -106,6 +107,8 @@ export default function FichaCliente({
   notas,
   guias,
   adherenciaDieta,
+  etiquetas = [],
+  etiquetasUsadas = [],
   mesoPreparado = null,
   historialDietas = [],
   suplementos = [],
@@ -152,6 +155,8 @@ export default function FichaCliente({
   guias: { id: string; titulo: string }[];
   /** % de comidas marcadas en 7 días, o null si no usa el check */
   adherenciaDieta: number | null;
+  etiquetas?: Etiqueta[];
+  etiquetasUsadas?: string[];
 }) {
   const router = useRouter();
   const parametros = useSearchParams();
@@ -263,6 +268,17 @@ export default function FichaCliente({
             </span>
           </div>
         </div>
+
+        <PausaEtiquetas
+          clienteId={perfil.id}
+          pila={nombrePila}
+          estado={perfil.estado}
+          pausaMotivo={perfil.pausa_motivo ?? null}
+          pausaHasta={perfil.pausa_hasta ?? null}
+          etiquetas={etiquetas}
+          usadas={etiquetasUsadas}
+          abrirAlEntrar={parametros.get("pausar") === "1"}
+        />
 
         {acceso !== "ok" && (
           <AccesoApp

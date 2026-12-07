@@ -23,17 +23,28 @@ const DIA = 86400000;
  *    penúltima semana de su rutina (una sola vez por rutina).
  *  · Informe semanal: los sábados, al entrenador, el resumen de la
  *    semana con cuántos clientes hay en cada apartado (como el del Excel).
+ *  · Pausas: quita la pausa a quien vuelve hoy.
  */
 export async function GET(request: Request) {
   const secreto = process.env.CRON_SECRET;
   if (!secreto || request.headers.get("authorization") !== `Bearer ${secreto}`) {
     return Response.json({ ok: false, error: "No autorizado" }, { status: 401 });
   }
-  if (!pushDisponible()) return Response.json({ ok: true, enviados: 0, motivo: "sin claves" });
-
   const db = clienteServicio();
   const ahora = Date.now();
   const hoyMadrid = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+
+  /* Pausas que acaban hoy (o antes): vuelven a estar activos. Se deja
+   * pausa_hasta para que «Hoy» te diga «vuelve de su pausa». */
+  const { data: vuelven } = await db
+    .from("profiles")
+    .update({ estado: "activo" })
+    .eq("rol", "cliente")
+    .eq("estado", "pausado")
+    .lte("pausa_hasta", hoyMadrid)
+    .select("id");
+
+  if (!pushDisponible()) return Response.json({ ok: true, enviados: 0, motivo: "sin claves", vuelven: vuelven?.length ?? 0 });
   const diaSemana = new Date().toLocaleDateString("en-GB", { weekday: "long", timeZone: "Europe/Madrid" });
   const esLunes = diaSemana === "Monday";
   const esDomingo = diaSemana === "Sunday";

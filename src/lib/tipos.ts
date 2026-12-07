@@ -34,6 +34,8 @@ export interface Perfil {
   revision_cada_semanas?: number;
   /** Renovación puesta a mano; desde ella se repite según el plan */
   renovacion_base?: string | null;
+  pausa_motivo?: string | null;
+  pausa_hasta?: string | null;
 }
 
 export interface Invitacion {
