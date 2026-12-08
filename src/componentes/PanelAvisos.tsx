@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, BellRing, ClipboardList, Dumbbell, Flame, MessageCircle, RefreshCw, Scale, Share, Timer, Wallet } from "lucide-react";
+import { AlertCircle, BellRing, ClipboardList, Dumbbell, Flame, MessageCircle, RefreshCw, Scale, Share, Timer, UserPlus, Wallet } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import Switch from "@/componentes/Switch";
+import { activarAvisos, estadoAvisos, type EstadoAvisos } from "@/lib/avisosNavegador";
 
 export type Avisos = {
   mensajes: boolean;
@@ -14,24 +15,9 @@ export type Avisos = {
   cobros?: boolean;
   comunidad?: boolean;
   descanso?: boolean;
+  cliente_nuevo?: boolean;
+  entreno_hecho?: boolean;
 };
-
-const CLAVE_PUBLICA = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
-
-/** La clave VAPID viene en base64url; el navegador la quiere en bytes. */
-function aBytes(base64: string): Uint8Array<ArrayBuffer> {
-  const relleno = "=".repeat((4 - (base64.length % 4)) % 4);
-  const b = atob((base64 + relleno).replace(/-/g, "+").replace(/_/g, "/"));
-  const bytes = new Uint8Array(new ArrayBuffer(b.length));
-  for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
-  return bytes;
-}
-
-type Estado = "cargando" | "no-soportado" | "instalar" | "bloqueado" | "apagado" | "activo";
-
-async function registro(): Promise<ServiceWorkerRegistration> {
-  return (await navigator.serviceWorker.getRegistration()) ?? navigator.serviceWorker.register("/sw.js");
-}
 
 /**
  * Notificaciones: activar en este móvil y elegir cuáles. En iPhone solo
@@ -45,60 +31,23 @@ export default function PanelAvisos({
 }: {
   usuarioId: string;
   avisos: Avisos;
-  /** El entrenador solo recibe mensajes de sus clientes. */
+  /** El entrenador recibe mensajes, clientes nuevos, entrenos hechos y cobros. */
   paraEntrenador?: boolean;
 }) {
-  const [estado, setEstado] = useState<Estado>("cargando");
+  const [estado, setEstado] = useState<EstadoAvisos>("cargando");
   const [avisos, setAvisos] = useState(iniciales);
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    (async () => {
-      const soporta = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-      const esIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-      const instalada =
-        window.matchMedia("(display-mode: standalone)").matches ||
-        (navigator as Navigator & { standalone?: boolean }).standalone === true;
-      if (!soporta || !CLAVE_PUBLICA) {
-        setEstado(esIOS && !instalada ? "instalar" : "no-soportado");
-        return;
-      }
-      if (Notification.permission === "denied") {
-        setEstado("bloqueado");
-        return;
-      }
-      const reg = await navigator.serviceWorker.getRegistration();
-      const sus = await reg?.pushManager.getSubscription();
-      setEstado(sus && Notification.permission === "granted" ? "activo" : "apagado");
-    })();
+    estadoAvisos().then(setEstado, () => setEstado("no-soportado"));
   }, []);
 
   async function activar() {
     setTrabajando(true);
     setError("");
     try {
-      const permiso = await Notification.requestPermission();
-      if (permiso !== "granted") {
-        setEstado(permiso === "denied" ? "bloqueado" : "apagado");
-        return;
-      }
-      const reg = await registro();
-      await navigator.serviceWorker.ready;
-      const sus =
-        (await reg.pushManager.getSubscription()) ??
-        (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: aBytes(CLAVE_PUBLICA) }));
-      const json = sus.toJSON();
-      const { error } = await crearClienteNavegador()
-        .from("push_suscripciones")
-        .upsert({
-          endpoint: sus.endpoint,
-          usuario_id: usuarioId,
-          p256dh: json.keys?.p256dh ?? "",
-          auth: json.keys?.auth ?? "",
-        });
-      if (error) throw error;
-      setEstado("activo");
+      setEstado(await activarAvisos(usuarioId));
     } catch {
       setError("No se pudieron activar. Inténtalo de nuevo.");
     } finally {
@@ -128,6 +77,8 @@ export default function PanelAvisos({
   const tipos: [keyof Avisos, typeof MessageCircle, string, string][] = paraEntrenador
     ? [
         ["mensajes", MessageCircle, "Mensajes de tus clientes", "Al momento"],
+        ["cliente_nuevo", UserPlus, "Cliente nuevo dentro", "Cuando alguien entra por primera vez"],
+        ["entreno_hecho", Dumbbell, "Entreno terminado", "Cada vez que un cliente acaba una sesión"],
         ["cobros", Wallet, "Cobros", "El día que renueva alguien, por la mañana"],
       ]
     : [

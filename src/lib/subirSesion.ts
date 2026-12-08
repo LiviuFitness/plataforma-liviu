@@ -28,6 +28,8 @@ export interface SesionParaSubir {
     kcal_reloj?: boolean;
     /** Dónde entrenó (sus gimnasios) */
     gimnasio_id?: string;
+    /** Días por tiempo (tabata, circuito): lo hecho */
+    intervalos?: Record<string, unknown>;
   };
   series: Record<string, unknown>[];
   /** Para el aviso: "Pierna A". */
@@ -49,8 +51,9 @@ function esFalloDeRed(error: { message?: string; code?: string } | null): boolea
 export async function subirSesion(supabase: Supabase, p: SesionParaSubir): Promise<ResultadoSubida> {
   let { data: sesion, error: e1 } = await supabase.from("sesiones").insert(p.sesion).select("id").single();
   /* Sin las columnas nuevas (SQL aún sin pegar): se guarda sin ellas */
-  if (e1 && (e1.code === "PGRST204" || e1.code === "42703") && ("kcal" in p.sesion || "gimnasio_id" in p.sesion)) {
-    const { kcal: _k, kcal_reloj: _r, gimnasio_id: _g, ...sinNuevas } = p.sesion;
+  if (e1 && (e1.code === "PGRST204" || e1.code === "42703") && ("kcal" in p.sesion || "gimnasio_id" in p.sesion || "intervalos" in p.sesion)) {
+    const { kcal: _k, kcal_reloj: _r, gimnasio_id: _g, intervalos: _i, ...sinNuevas } = p.sesion;
+    void _i;
     void _k;
     void _r;
     void _g;
@@ -70,6 +73,7 @@ export async function subirSesion(supabase: Supabase, p: SesionParaSubir): Promi
       .maybeSingle();
     if (e2) return esFalloDeRed(e2) ? "sin-red" : "error";
     if (!existente || (existente.series_realizadas ?? []).length > 0) return "ok";
+    /* Nadie avisado aún: se avisa abajo, al completar las series */
     sesionId = existente.id as string;
   }
 
@@ -94,7 +98,21 @@ export async function subirSesion(supabase: Supabase, p: SesionParaSubir): Promi
     await supabase.from("sesiones").delete().eq("id", sesionId!);
     return red ? "sin-red" : "error";
   }
+  avisarEntrenoHecho(sesionId!);
   return "ok";
+}
+
+/** «Jaume ha terminado Torso A 💪» al entrenador. Si falla, da igual:
+ * el entreno ya está guardado. El servidor no avisa si lo apunta el
+ * propio entrenador. */
+function avisarEntrenoHecho(sesionId: string) {
+  if (typeof fetch === "undefined") return;
+  void fetch("/api/avisos/entreno-hecho", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sesionId }),
+    keepalive: true,
+  }).catch(() => {});
 }
 
 export function leerCola(): SesionParaSubir[] {

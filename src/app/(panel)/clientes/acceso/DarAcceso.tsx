@@ -10,6 +10,8 @@ export type FilaAcceso = {
   id: string;
   nombre: string;
   activo: boolean;
+  /** Tiene los avisos activados en algún móvil */
+  avisos: boolean;
   estado: "sin" | "pendiente" | "ok";
   email: string | null;
   enviado: string | null;
@@ -59,6 +61,12 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
   const dentro = filas
     .filter((f) => f.estado === "ok" && f.enviado && f.entro)
     .sort((a, b) => b.entro!.localeCompare(a.entro!));
+
+  /* Sin avisos: primero los que ya han entrado (a esos se les puede
+   * recordar), luego los que aún no */
+  const sinAvisos = filas
+    .filter((f) => f.activo && !f.avisos)
+    .sort((a, b) => Number(b.estado === "ok") - Number(a.estado === "ok") || (b.entro ?? "").localeCompare(a.entro ?? ""));
 
   const [correos, setCorreos] = useState<Record<string, string>>(() =>
     Object.fromEntries([...porDar, ...dentro].map((f) => [f.id, f.email ?? ""]))
@@ -148,6 +156,9 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
 
   const mensajeWa = (f: FilaAcceso) =>
     `¡Hola ${pila(f.nombre)}! Ya tienes acceso a la app de LivFit, con tu rutina, tu dieta y todo tu historial. Entra aquí para crear tu contraseña (tu usuario es ${correoDe(f.id)}): ${enlaces[f.id]}`;
+
+  const mensajeAvisos = (f: FilaAcceso) =>
+    `¡Hola ${pila(f.nombre)}! Activa los avisos de la app de LivFit para que te lleguen mis mensajes, los recordatorios de entrenar y cuando revise tu entreno. En el Inicio de la app tienes la tarjeta «Activa tus avisos» con los pasos: son 20 segundos. En iPhone, primero añádela a la pantalla de inicio (Compartir › Añadir a pantalla de inicio) y ábrela desde el icono.`;
 
   async function copiar(f: FilaAcceso) {
     try {
@@ -335,6 +346,35 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
               </div>
             );
           })}
+        </section>
+      )}
+
+      {sinAvisos.length > 0 && (
+        <section className="tarjeta">
+          <div className="titulo-seccion">SIN AVISOS ACTIVADOS · {sinAvisos.length}</div>
+          <div className="text-atenuado text-[12.5px] leading-snug mb-1">
+            No les llegan tus mensajes ni los recordatorios. En su Inicio les sale cómo activarlos; si tardan, recuérdaselo.
+          </div>
+          {sinAvisos.map((f) => (
+            <div key={f.id} className="py-2 border-b border-borde last:border-0 flex items-center gap-2.5">
+              <span className={`w-[9px] h-[9px] rounded-full shrink-0 ${f.estado === "ok" ? "bg-aviso" : "bg-borde-2"}`} />
+              <div className="flex-1 min-w-0">
+                <b className="text-[14px] break-words">{f.nombre}</b>
+                <div className="text-atenuado text-[12.5px]">{f.estado === "ok" && f.entro ? `Entró ${cuando(f.entro)}` : "Aún no ha entrado"}</div>
+              </div>
+              {f.estado === "ok" && (
+                <a
+                  className="mini !w-auto !h-[38px] px-3 shrink-0 flex items-center gap-1.5 text-verde text-[13px]"
+                  href={`https://wa.me/?text=${encodeURIComponent(mensajeAvisos(f))}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Recordar a ${pila(f.nombre)} que active los avisos, por WhatsApp`}
+                >
+                  <MessageCircle size={14} /> Recordar
+                </a>
+              )}
+            </div>
+          ))}
         </section>
       )}
 

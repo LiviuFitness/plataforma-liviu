@@ -30,6 +30,7 @@ import { IconoTarjeta, type IconoApp } from "@/componentes/ui";
 import { calcularRachaSemanas } from "@/lib/racha";
 import { fotoEntreno } from "@/lib/fotoEntreno";
 import TarjetaInstalar from "@/componentes/TarjetaInstalar";
+import TarjetaAvisos from "@/componentes/TarjetaAvisos";
 import TarjetaVisto from "./TarjetaVisto";
 
 export const dynamic = "force-dynamic";
@@ -100,6 +101,7 @@ export default async function PaginaInicio() {
     { data: revisionMeta },
     { data: habitos },
     { data: registrosHabitos },
+    { count: suscripciones },
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -174,7 +176,10 @@ export default async function PaginaInicio() {
       .select("*")
       .eq("cliente_id", user.id)
       .gte("fecha", hace7dias.toLocaleDateString("sv-SE")),
+    /* ¿Tiene los avisos activados en algún móvil? */
+    supabase.from("push_suscripciones").select("endpoint", { count: "exact", head: true }).eq("usuario_id", user.id),
   ]);
+  const sinAvisos = (suscripciones ?? 0) === 0;
 
   /* Medio año de fechas, sin series: la racha por semanas necesita ir
    * más atrás que los 60 días de arriba, y cargar las series de todo
@@ -515,7 +520,9 @@ export default async function PaginaInicio() {
         {nombrePila ? `, ${nombrePila}` : ""}
       </h1>
 
-      <TarjetaInstalar />
+      {/* Sin avisos en ningún móvil: la tarjeta de avisos ya explica cómo
+        * instalarla, así que no salen las dos */}
+      {sinAvisos ? <TarjetaAvisos usuarioId={user.id} /> : <TarjetaInstalar />}
       <TarjetaVisto clienteId={user.id} />
 
       {/* 2. UNA tarjeta que contesta "qué hago hoy" y "cómo voy". La

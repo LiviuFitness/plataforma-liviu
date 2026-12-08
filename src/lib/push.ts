@@ -11,7 +11,19 @@ import { createClient } from "@supabase/supabase-js";
  * navegador.
  */
 
-export type TipoAviso = "mensajes" | "entreno" | "peso" | "cambios" | "revision" | "cobros" | "comunidad" | "descanso";
+export type TipoAviso =
+  | "mensajes"
+  | "entreno"
+  | "peso"
+  | "cambios"
+  | "revision"
+  | "cobros"
+  | "comunidad"
+  | "descanso"
+  /** Al entrenador: un cliente entra por primera vez */
+  | "cliente_nuevo"
+  /** Al entrenador: un cliente termina un entreno */
+  | "entreno_hecho";
 
 export interface Aviso {
   titulo: string;
@@ -85,4 +97,15 @@ export async function enviarAvisos(usuarioIds: string[], tipo: TipoAviso, aviso:
   );
   if (caducadas.length > 0) await db.from("push_suscripciones").delete().in("endpoint", caducadas);
   return enviados;
+}
+
+/** El mismo aviso a todas las cuentas de entrenador. */
+export async function avisarEntrenadores(tipo: TipoAviso, aviso: Aviso) {
+  if (!pushDisponible()) return 0;
+  const { data: entrenadores } = await clienteServicio().from("profiles").select("id").eq("rol", "entrenador");
+  return enviarAvisos(
+    (entrenadores ?? []).map((x) => x.id as string),
+    tipo,
+    () => aviso
+  );
 }

@@ -145,6 +145,8 @@ export default function OnboardingCliente({
         respuestas.map((r) => ({ cliente_id: clienteId, ...r }))
       );
     }
+    /* «Óscar ya está dentro»: a Liviu, solo la primera vez */
+    void fetch("/api/avisos/dentro", { method: "POST", keepalive: true }).catch(() => {});
     router.push("/inicio");
     router.refresh();
   }

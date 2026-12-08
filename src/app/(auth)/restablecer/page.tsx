@@ -91,6 +91,8 @@ export default function PaginaRestablecer({
       );
       return;
     }
+    /* Primera vez dentro: se lo avisa a Liviu (solo una vez por cliente) */
+    void fetch("/api/avisos/dentro", { method: "POST", keepalive: true }).catch(() => {});
     router.push("/hoy");
     router.refresh();
   }
