@@ -18,6 +18,7 @@ export default function PaginaRestablecer({
    * solo al pulsar «Crear mi contraseña». */
   const [abierto, setAbierto] = useState(!token_hash);
   const [abriendo, setAbriendo] = useState(false);
+  const [cuenta, setCuenta] = useState("");
   const [contrasena, setContrasena] = useState("");
   const [repetida, setRepetida] = useState("");
   const [error, setError] = useState("");
@@ -45,13 +46,27 @@ export default function PaginaRestablecer({
     if (!token_hash) return;
     setError("");
     setAbriendo(true);
-    const { error: e } = await crearClienteNavegador().auth.verifyOtp({ type: "recovery", token_hash });
-    setAbriendo(false);
+    const supabase = crearClienteNavegador();
+    const { error: e } = await supabase.auth.verifyOtp({ type: "recovery", token_hash });
+    /* Si ya lo pulsó antes en este móvil (y se equivocó o cerró sin
+     * guardar), el enlace está gastado pero su sesión sigue abierta:
+     * que pueda poner la contraseña igualmente. */
+    let sigueDentro = false;
     if (e) {
+      const sesion = (await supabase.auth.getSession()).data.session;
+      if (sesion) {
+        /* Nunca con la sesión del entrenador abierta en el mismo móvil */
+        const { data: yo } = await supabase.from("profiles").select("rol").eq("id", sesion.user.id).maybeSingle();
+        sigueDentro = yo?.rol === "cliente";
+      }
+    }
+    setAbriendo(false);
+    if (e && !sigueDentro) {
       setError("Este enlace ya se usó o ha caducado. Pídele a tu entrenador uno nuevo.");
       return;
     }
     window.history.replaceState(null, "", window.location.pathname);
+    setCuenta((await supabase.auth.getUser()).data.user?.email ?? "");
     setAbierto(true);
   }
 
@@ -102,6 +117,11 @@ export default function PaginaRestablecer({
       ) : (
       <form onSubmit={guardar} className="tarjeta">
         <div className="titulo-tarjeta">NUEVA CONTRASEÑA</div>
+        {cuenta && (
+          <div className="text-texto-2 text-[13.5px] mb-3 break-words">
+            Para tu usuario <b className="text-texto">{cuenta}</b>
+          </div>
+        )}
         <input
           className="input"
           type="password"
