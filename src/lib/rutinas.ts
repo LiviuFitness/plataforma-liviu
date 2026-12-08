@@ -1,10 +1,11 @@
+import { leerIntervalos, type ConIntervalos } from "./intervalos";
 import type { DiaUI, RutinaUI, SerieUI, TipoSerie } from "./tipos";
 
 /* Forma de la fila anidada que devuelve Supabase al pedir una rutina completa */
 export const SELECT_RUTINA_COMPLETA = `
   id, nombre, notas, objetivo, semana_actual,
   rutina_dias (
-    id, orden, nombre, semana, opcional,
+    id, orden, nombre, semana, opcional, intervalos,
     rutina_ejercicios (
       id, orden, descanso_seg, notas, ejercicio_id, grupo_superserie,
       ejercicios ( nombre, grupo_muscular, video_url ),
@@ -39,6 +40,8 @@ interface FilaDia {
   orden: number;
   nombre: string;
   opcional?: boolean | null;
+  /** Tabata / circuito (null: series normales) */
+  intervalos?: unknown;
   semana: number;
   rutina_ejercicios: FilaRutinaEjercicio[];
 }
@@ -170,7 +173,7 @@ export function diaQueToca<T extends { id: string; opcional?: boolean }>(
 
 /** Convierte la fila anidada de Supabase en la estructura del editor. */
 export function aRutinaUI(fila: FilaRutina): RutinaUI {
-  const dias: DiaUI[] = (fila.rutina_dias ?? [])
+  const dias: (DiaUI & ConIntervalos)[] = (fila.rutina_dias ?? [])
     .slice()
     .sort((a, b) => a.semana - b.semana || a.orden - b.orden)
     .map((d) => ({
@@ -179,6 +182,7 @@ export function aRutinaUI(fila: FilaRutina): RutinaUI {
       nombre: d.nombre,
       semana: d.semana ?? 1,
       opcional: !!d.opcional,
+      intervalos: leerIntervalos(d.intervalos),
       ejercicios: (d.rutina_ejercicios ?? [])
         .slice()
         .sort((a, b) => a.orden - b.orden)

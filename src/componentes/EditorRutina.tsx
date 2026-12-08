@@ -14,6 +14,7 @@ import {
 } from "@/lib/rutinas";
 import EditorDia from "./EditorDia";
 import type { DiaUI, Ejercicio, RutinaUI } from "@/lib/tipos";
+import { nombreIntervalos, type ConIntervalos } from "@/lib/intervalos";
 import AsignarPlantilla, { type PlantillaResumen } from "@/componentes/AsignarPlantilla";
 import HojaDuplicarSemana from "@/componentes/HojaDuplicarSemana";
 import HojaDuplicarDia from "@/componentes/HojaDuplicarDia";
@@ -389,9 +390,23 @@ export default function EditorRutina({
         .eq("orden", dia.orden);
     }
 
+    /* Tabata / circuito: igual que «opcional», vale para ese día en
+     * todas las semanas (y los días nuevos en esa posición lo heredan) */
+    const intervalos = (dia as DiaUI & ConIntervalos).intervalos ?? null;
+    const cambioIntervalos =
+      JSON.stringify(intervalos) !== JSON.stringify((dias[indice] as (DiaUI & ConIntervalos) | undefined)?.intervalos ?? null);
+    let e4 = null;
+    if (!e1 && rutina && cambioIntervalos) {
+      ({ error: e4 } = await supabase
+        .from("rutina_dias")
+        .update({ intervalos })
+        .eq("rutina_id", rutina.id)
+        .eq("orden", dia.orden));
+    }
+
     /* Actualiza los ejercicios que ya estaban en vez de borrarlos: así
      * lo que el cliente apuntó no pierde su ejercicio (ver la función) */
-    const fallo = !!e1 || !(await guardarEjerciciosDia(supabase, dia));
+    const fallo = !!e1 || !!e4 || !(await guardarEjerciciosDia(supabase, dia));
 
     setCargando(false);
     if (fallo) {
@@ -400,7 +415,9 @@ export default function EditorRutina({
     }
     /* El opcional se ve ya en todas las semanas, sin recargar */
     setDias((d) =>
-      d.map((x, i) => (i === indice ? dia : x.orden === dia.orden ? { ...x, opcional: !!dia.opcional } : x))
+      d.map((x, i) =>
+        i === indice ? dia : x.orden === dia.orden ? { ...x, opcional: !!dia.opcional, intervalos } : x
+      )
     );
 
     /* Como en el Excel de Liviu, la pauta es la misma todo el mesociclo:
@@ -735,6 +752,11 @@ export default function EditorRutina({
                 {dia.opcional && (
                   <span className="text-[10.5px] font-bold tracking-[0.08em] rounded-full px-2 py-0.5 text-naranja bg-naranja/15">
                     OPCIONAL
+                  </span>
+                )}
+                {(dia as DiaUI & ConIntervalos).intervalos && (
+                  <span className="text-[10.5px] font-bold tracking-[0.08em] rounded-full px-2 py-0.5 text-peligro bg-peligro/15">
+                    {nombreIntervalos((dia as DiaUI & ConIntervalos).intervalos!).toUpperCase()}
                   </span>
                 )}
               </div>

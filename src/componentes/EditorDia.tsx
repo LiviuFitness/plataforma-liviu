@@ -6,6 +6,8 @@ import Switch from "@/componentes/Switch";
 import { useMemo, useState } from "react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import AvatarEjercicio from "@/componentes/AvatarEjercicio";
+import ModoDia from "@/componentes/ModoDia";
+import type { ConIntervalos } from "@/lib/intervalos";
 import FiltroMusculos from "@/componentes/FiltroMusculos";
 import { agruparPorSuperserie, limpiarGruposSolitarios } from "@/lib/rutinas";
 import {
@@ -63,14 +65,14 @@ export default function EditorDia({
   /** Abre la hoja de duplicar este día (la pinta el editor de rutina). */
   onDuplicar?: () => void;
 }) {
-  const [borrador, setBorrador] = useState<DiaUI>(() =>
+  const [borrador, setBorrador] = useState<DiaUI & ConIntervalos>(() =>
     JSON.parse(JSON.stringify(dia))
   );
   const [sucio, setSucio] = useState(false);
   const [mostrarBiblioteca, setMostrarBiblioteca] = useState(false);
   const [mostrarCopiar, setMostrarCopiar] = useState(false);
 
-  function cambiar(nuevo: DiaUI) {
+  function cambiar(nuevo: DiaUI & ConIntervalos) {
     setBorrador(nuevo);
     setSucio(true);
   }
@@ -239,6 +241,12 @@ export default function EditorDia({
           label="Día opcional"
         />
       </div>
+
+      <ModoDia
+        valor={borrador.intervalos ?? null}
+        ejercicios={borrador.ejercicios.length}
+        onChange={(v) => cambiar({ ...borrador, intervalos: v })}
+      />
 
       {/* Corregir un día y tener que repetirlo semana por semana era el
        * precio de que las semanas sean copias independientes. Esto lo

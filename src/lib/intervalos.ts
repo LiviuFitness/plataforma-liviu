@@ -22,6 +22,11 @@ export interface Intervalos {
   descanso_vueltas: number;
 }
 
+/** Un día de rutina que puede ir por tiempo. */
+export interface ConIntervalos {
+  intervalos?: Intervalos | null;
+}
+
 /** Lo que se guarda en la sesión al terminar. */
 export interface IntervalosHechos extends Intervalos {
   vueltas_hechas: number;

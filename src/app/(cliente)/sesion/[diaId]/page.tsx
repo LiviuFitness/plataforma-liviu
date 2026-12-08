@@ -10,6 +10,8 @@ import { evaluarSerie, type UltimaSerieItem } from "@/lib/evaluacionSerie";
 import { cargarAlternativas } from "@/lib/alternativasSesion";
 import { cuandoFue, fechaCortaSesion, type VezEjercicio } from "@/lib/historialEjercicio";
 import type { TipoSerie } from "@/lib/tipos";
+import { leerIntervalos } from "@/lib/intervalos";
+import SesionIntervalos from "@/componentes/SesionIntervalos";
 
 export const dynamic = "force-dynamic";
 
@@ -119,6 +121,31 @@ export default async function PaginaSesion({
   ]);
 
   if (!dia) notFound();
+
+  /* Día por tiempo (tabata, circuito): su temporizador en vez de las series.
+   * Aparte y sin romper nada si la columna aún no existe. */
+  const { data: modo } = await supabase.from("rutina_dias").select("intervalos").eq("id", diaId).maybeSingle();
+  const intervalos = leerIntervalos((modo as { intervalos?: unknown } | null)?.intervalos);
+  if (intervalos) {
+    return (
+      <SesionIntervalos
+        clienteId={user.id}
+        diaId={dia.id}
+        nombreDia={dia.nombre}
+        intervalos={intervalos}
+        ejercicios={((dia.rutina_ejercicios ?? []) as unknown as FilaEjercicio[])
+          .slice()
+          .sort((a, b) => a.orden - b.orden)
+          .map((e) => ({
+            rutinaEjercicioId: e.id,
+            ejercicioId: e.ejercicio_id,
+            nombre: e.ejercicios?.nombre ?? "Ejercicio",
+            notas: e.notas ?? "",
+            series: (e.series_prescritas ?? []).slice().sort((a, b) => a.orden - b.orden).map((x) => x.tipo),
+          }))}
+      />
+    );
+  }
 
   // "Última vez" por ejercicio (estilo Hevy): la sesión más reciente
   // en la que el cliente hizo ese ejercicio, serie a serie — con su
