@@ -7,6 +7,7 @@ import { ArrowLeft, ChevronRight, Eye, FileText } from "lucide-react";
 import { AnilloAdherencia, Avatar } from "@/componentes/ui";
 import EditorRutina from "@/componentes/EditorRutina";
 import EditorDieta from "@/componentes/EditorDieta";
+import DietasTurnoFicha, { dietaDeTurno } from "./DietasTurnoFicha";
 import TabResumen from "./TabResumen";
 import TabProgreso from "./TabProgreso";
 import HistorialAjustes from "./HistorialAjustes";
@@ -87,6 +88,7 @@ export default function FichaCliente({
   plantillasDieta,
   dieta,
   dietaDescanso,
+  dietasTurno = [],
   biblioteca,
   alimentos,
   excluidos,
@@ -130,6 +132,8 @@ export default function FichaCliente({
   plantillasDieta: PlantillaResumen[];
   dieta: Dieta | null;
   dietaDescanso: Dieta | null;
+  /** Dietas por turno (Mañanas, Noches…), además de la de siempre */
+  dietasTurno?: Dieta[];
   biblioteca: Ejercicio[];
   alimentos: Alimento[];
   excluidos: string[];
@@ -167,6 +171,12 @@ export default function FichaCliente({
   const [editandoDia, setEditandoDia] = useState(false);
   // Dieta: día de entreno o día de descanso
   const [tipoDieta, setTipoDieta] = useState<"entreno" | "descanso">("entreno");
+  /** null = su dieta de siempre; si no, el nombre del turno */
+  const [turno, setTurno] = useState<string | null>(null);
+  const deTurno = turno ? dietaDeTurno(dietasTurno, turno) : null;
+  // La que se edita: la del turno (sin número: se corrige, no versiona) o la de siempre
+  const dietaEnt = deTurno ? deTurno.entreno : dieta;
+  const dietaDes = deTurno ? deTurno.descanso : dietaDescanso;
   const [viendoComoCliente, setViendoComoCliente] = useState(false);
   const [informeAbierto, setInformeAbierto] = useState(false);
   const [iaAbierta, setIaAbierta] = useState(false);
@@ -420,6 +430,15 @@ export default function FichaCliente({
 
       {vista === "dieta" && (
         <>
+          <DietasTurnoFicha
+            clienteId={perfil.id}
+            dieta={dieta}
+            dietaDescanso={dietaDescanso}
+            dietasTurno={dietasTurno}
+            turno={turno}
+            alElegir={setTurno}
+          />
+          {!turno && (
           <AjusteRapidoDieta
             clienteId={perfil.id}
             nombreCliente={perfil.nombre}
@@ -429,8 +448,13 @@ export default function FichaCliente({
             medidas={medidas}
             ahora={ahora}
           />
+          )}
           <div className="titulo-seccion mt-6">
-            {dieta?.numero ? `Dieta ${String(dieta.numero).padStart(2, "0")} · la actual` : "Su dieta"}
+            {turno
+              ? `${turno} · dieta por turno`
+              : dieta?.numero
+                ? `Dieta ${String(dieta.numero).padStart(2, "0")} · la actual`
+                : "Su dieta"}
           </div>
           {/* Dos botones de igual peso en vez de una segunda fila de
             * pestañas subrayadas debajo de la primera. */}
@@ -449,18 +473,18 @@ export default function FichaCliente({
             </button>
           </div>
           <EditorDieta
-            key={tipoDieta}
-            dieta={tipoDieta === "entreno" ? dieta : dietaDescanso}
+            key={`${turno ?? ""}-${tipoDieta}`}
+            dieta={tipoDieta === "entreno" ? dietaEnt : dietaDes}
             plantillas={plantillasDieta}
             tipoDieta={tipoDieta}
-            puedeCopiarDeEntreno={!!dieta}
+            puedeCopiarDeEntreno={!!dietaEnt && !turno}
             otraDieta={
               tipoDieta === "entreno"
-                ? dietaDescanso
-                  ? { id: dietaDescanso.id, tipo: "descanso" }
+                ? dietaDes
+                  ? { id: dietaDes.id, tipo: "descanso" }
                   : null
-                : dieta
-                  ? { id: dieta.id, tipo: "entreno" }
+                : dietaEnt
+                  ? { id: dietaEnt.id, tipo: "entreno" }
                   : null
             }
             clienteId={perfil.id}

@@ -81,6 +81,7 @@ export default async function PaginaFichaCliente({
     { data: historialDietas },
     { data: suplementos },
     { data: todasEtiquetas },
+    { data: dietasTurno },
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", id).maybeSingle(),
     supabase
@@ -212,9 +213,17 @@ export default async function PaginaFichaCliente({
       .select("id, numero, tipo, kcal_obj, prot_obj, carb_obj, gras_obj, activa, creada_en, motivo")
       .eq("cliente_id", id)
       .eq("es_plantilla", false)
+      .is("variante", null)
       .order("creada_en", { ascending: false }),
     supabase.from("suplementos").select("id, cliente_id, nombre, pauta, orden").eq("cliente_id", id).order("orden").order("creado_en"),
     supabase.from("cliente_etiquetas").select("cliente_id, texto, color").order("creado_en"),
+    /* Dietas por turno (Mañanas, Noches…) */
+    supabase
+      .from("dietas")
+      .select(SELECT_DIETA_COMPLETA)
+      .eq("cliente_id", id)
+      .not("variante", "is", null)
+      .order("creada_en"),
   ]);
 
   if (!perfil) notFound();
@@ -264,6 +273,7 @@ export default async function PaginaFichaCliente({
       plantillasDieta={plantillasDieta}
       dieta={(dieta as Dieta | null) ?? null}
       dietaDescanso={(dietaDescanso as Dieta | null) ?? null}
+      dietasTurno={(dietasTurno ?? []) as Dieta[]}
       biblioteca={(biblioteca ?? []) as Ejercicio[]}
       alimentos={(alimentos ?? []) as Alimento[]}
       excluidos={(exclusiones ?? []).map((e) => e.alimento_id)}

@@ -192,6 +192,8 @@ export async function copiarDieta(
     /** Dieta 01, 02… y por qué se hizo (ajuste de su dieta) */
     numero?: number;
     motivo?: string | null;
+    /** Dieta por turno (Mañanas, Noches…); null = la de siempre */
+    variante?: string | null;
   },
   opciones: {
     /** Gramos nuevos por id de alimento de la dieta de origen (ajuste) */

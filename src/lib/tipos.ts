@@ -241,6 +241,8 @@ export interface Dieta {
   /** Dieta 01, 02… (como sus pestañas Dieta_XX) */
   numero?: number | null;
   motivo?: string | null;
+  /** null = su dieta de siempre; con texto = dieta por turno (Mañanas, Noches…) */
+  variante?: string | null;
   dieta_comidas?: DietaComida[];
 }
 

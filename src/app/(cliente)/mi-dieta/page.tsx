@@ -9,7 +9,8 @@ import {
 import type { Dieta } from "@/lib/tipos";
 import { ChevronRight, Pill, ShoppingCart, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
-import VistaDietas, { type PlanDieta } from "./VistaDietas";
+import { type PlanDieta } from "./VistaDietas";
+import DietasPorTurno, { type DietaTurno } from "./DietasPorTurno";
 import PreferenciasAlimentos from "./PreferenciasAlimentos";
 import AsistenteDieta from "./AsistenteDieta";
 import EscanerProducto from "./EscanerProducto";
@@ -34,7 +35,7 @@ export default async function PaginaMiDieta() {
   const user = await obtenerUsuario();
   if (!user) redirect("/login");
 
-  const [{ data: filaEntreno }, { data: filaDescanso }] = await Promise.all([
+  const [{ data: filaEntreno }, { data: filaDescanso }, { data: filasTurno }] = await Promise.all([
     supabase
       .from("dietas")
       .select(SELECT_DIETA_COMPLETA)
@@ -53,15 +54,32 @@ export default async function PaginaMiDieta() {
       .order("creada_en", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    /* Dietas por turno (Mañanas, Noches…): se eligen arriba en Mi dieta */
+    supabase
+      .from("dietas")
+      .select(SELECT_DIETA_COMPLETA)
+      .eq("cliente_id", user.id)
+      .not("variante", "is", null)
+      .order("creada_en"),
   ]);
 
   const entreno = aPlan(filaEntreno);
   const descanso = aPlan(filaDescanso);
+  const variantes: DietaTurno[] = [];
+  for (const f of (filasTurno ?? []) as unknown as Dieta[]) {
+    let v = variantes.find((x) => x.nombre === f.variante);
+    if (!v) variantes.push((v = { nombre: f.variante ?? "", entreno: null, descanso: null }));
+    v[f.tipo === "descanso" ? "descanso" : "entreno"] = aPlan(f);
+  }
 
   // Equivalencias de todos los alimentos que aparecen en ambas dietas
   const idsAlimentos = [
     ...new Set(
-      [...(entreno?.comidas ?? []), ...(descanso?.comidas ?? [])].flatMap((c) =>
+      [
+        ...(entreno?.comidas ?? []),
+        ...(descanso?.comidas ?? []),
+        ...variantes.flatMap((v) => [...(v.entreno?.comidas ?? []), ...(v.descanso?.comidas ?? [])]),
+      ].flatMap((c) =>
         (c.dieta_comida_alimentos ?? []).map((i) => i.alimento_id)
       )
     ),
@@ -153,9 +171,13 @@ export default async function PaginaMiDieta() {
             </>
           )}
 
-          <VistaDietas
-            entreno={entreno}
-            descanso={descanso}
+          <DietasPorTurno
+            principal={{
+              nombre: entreno?.dieta.numero ? `Dieta ${entreno.dieta.numero}` : "Mi dieta",
+              entreno,
+              descanso,
+            }}
+            variantes={variantes}
             equivalencias={equivPorAlimento}
             registro={{
               clienteId: user.id,
