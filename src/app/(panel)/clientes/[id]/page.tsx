@@ -7,6 +7,9 @@ import { resolverProgresoEntreno } from "@/lib/progresoEntreno";
 import type { NotaCliente } from "@/componentes/NotasCliente";
 import { adherenciaDieta } from "@/lib/adherenciaDieta";
 import FichaCliente from "./FichaCliente";
+import { estadoRenovacion } from "@/lib/renovaciones";
+import { fechaLarga, mensajeQueToca, type DatosMensaje } from "@/lib/mensajesGuardados";
+import { cargarMensajesGuardados } from "@/lib/mensajesGuardadosServidor";
 import type {
   Alerta,
   Dieta,
@@ -17,6 +20,7 @@ import type {
   Medida,
   Mensaje,
   Perfil,
+  Plan,
   RespuestaAltaConPregunta,
   RespuestaRevisionConPregunta,
   RevisionKcal,
@@ -250,6 +254,42 @@ export default async function PaginaFichaCliente({
     resolverProgresoEntreno(supabase, id),
   ]);
 
+  /* Mensaje guardado: lo que se sabe de él para rellenar la plantilla */
+  const [mensajesGuardados, { data: ultimaSesion }, { data: pagosCliente }] = await Promise.all([
+    cargarMensajesGuardados(supabase),
+    supabase
+      .from("sesiones")
+      .select("fecha_inicio")
+      .eq("cliente_id", id)
+      .order("fecha_inicio", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.from("pagos").select("fecha").eq("cliente_id", id),
+  ]);
+  const semanasRutina = rutina
+    ? aRutinaUI(rutina as unknown as FilaRutina).dias.map((d) => d.semana)
+    : [];
+  const renovacion = estadoRenovacion(
+    { fecha_alta: perfil.fecha_alta, plan: (perfil.plan as Plan | null) ?? null, renovacion_base: perfil.renovacion_base ?? null },
+    (pagosCliente ?? []).map((p) => p.fecha as string),
+    new Date()
+  );
+  const datosMensaje: DatosMensaje = {
+    nombre: perfil.nombre as string,
+    diasSinApuntar: ultimaSesion
+      ? Math.floor((ahora - new Date(ultimaSesion.fecha_inicio as string).getTime()) / 86400000)
+      : null,
+    diasDeAlta: perfil.fecha_alta ? Math.floor((ahora - new Date(perfil.fecha_alta).getTime()) / 86400000) : 0,
+    meso: rutina ? ((rutina as { nombre?: string | null }).nombre ?? null) : null,
+    semana: rutina ? Number((rutina as { semana_actual?: number }).semana_actual ?? 1) : null,
+    total: semanasRutina.length ? Math.max(...semanasRutina) : null,
+    plan: (perfil.plan as string | null) ?? null,
+    fechaRenovacion: renovacion ? fechaLarga(renovacion.pendiente.fecha) : null,
+    renuevaEn: renovacion ? renovacion.pendiente.enDias : null,
+  };
+  const claveQueToca = mensajeQueToca(datosMensaje);
+  const mensajeSugerido = claveQueToca ? (mensajesGuardados.find((m) => m.clave === claveQueToca)?.id ?? null) : null;
+
   /* Acceso a la app: los que diste de alta tú pueden no tener aún su
    * correo, o tenerlo y no haber entrado nunca */
   let acceso: "ok" | "sin" | "pendiente" = "ok";
@@ -263,6 +303,7 @@ export default async function PaginaFichaCliente({
   return (
     <FichaCliente
       acceso={acceso}
+      mensajeGuardado={{ datos: datosMensaje, mensajes: mensajesGuardados, sugerido: mensajeSugerido }}
       perfil={perfil as Perfil}
       medidas={(medidas ?? []) as Medida[]}
       alertas={(alertas ?? []) as Alerta[]}

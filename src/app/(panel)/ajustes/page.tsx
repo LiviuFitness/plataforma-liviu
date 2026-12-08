@@ -3,6 +3,7 @@ import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import Ajustes from "./Ajustes";
 import type { Perfil } from "@/lib/tipos";
 import type { RespuestaRapida } from "@/componentes/GestionRespuestas";
+import { cargarMensajesGuardadosConEstado } from "@/lib/mensajesGuardadosServidor";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +27,12 @@ export default async function PaginaAjustes() {
     .select("id, texto, orden")
     .order("orden");
 
+  const guardados = await cargarMensajesGuardadosConEstado(supabase);
+
   return (
     <Ajustes
+      mensajesGuardados={guardados.mensajes}
+      mensajesDisponibles={guardados.disponible}
       perfil={perfil as Perfil}
       email={user.email ?? perfil.email}
       respuestas={(respuestas ?? []) as RespuestaRapida[]}

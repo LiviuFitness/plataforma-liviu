@@ -28,6 +28,8 @@ import Recordatorios, { type Recordatorio } from "./Recordatorios";
 import GrupoPanel from "@/componentes/GrupoPanel";
 import EntrenosPorVer from "./EntrenosPorVer";
 import BandejaHoy, { type TareaHoy } from "./BandejaHoy";
+import { fechaLarga, mensajeQueToca, type DatosMensaje } from "@/lib/mensajesGuardados";
+import { cargarMensajesGuardados } from "@/lib/mensajesGuardadosServidor";
 
 interface RecordSemana {
   cliente_id: string;
@@ -683,6 +685,42 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       accion: { texto: "Ver", href: `/clientes/${r.clienteId}`, tono: "azul" },
     });
   }
+  /* Mensajes guardados: las tareas con «Mensaje» (y las de fin de meso)
+   * llevan lo de su cliente para rellenar la plantilla que le toca */
+  const mensajesGuardados = await cargarMensajesGuardados(supabase);
+  const idDeClave = new Map(mensajesGuardados.filter((m) => m.clave).map((m) => [m.clave!, m.id]));
+  const datosMensaje = (clienteId: string): DatosMensaje | null => {
+    const c = listaClientes.find((x) => x.id === clienteId);
+    if (!c) return null;
+    const r = (rutinasMeso ?? []).find((x) => x.cliente_id === clienteId);
+    const semanas = ((r?.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana);
+    const ren = estadoRenovacion(
+      { fecha_alta: c.fecha_alta, plan: c.plan as Plan | null, renovacion_base: c.renovacion_base },
+      listaPagos.filter((p) => p.clienteId === clienteId).map((p) => p.fecha),
+      hoyFecha
+    );
+    return {
+      nombre: c.nombre as string,
+      diasSinApuntar: diasSinEntrenar.get(clienteId) ?? null,
+      diasDeAlta: c.fecha_alta ? Math.floor((ahora - new Date(c.fecha_alta).getTime()) / DIA_MS) : 0,
+      meso: (r?.nombre as string | null) ?? null,
+      semana: r ? Number(r.semana_actual) : null,
+      total: semanas.length ? Math.max(...semanas) : null,
+      plan: (c.plan as string | null) ?? null,
+      fechaRenovacion: ren ? fechaLarga(ren.pendiente.fecha) : null,
+      renuevaEn: ren ? ren.pendiente.enDias : null,
+    };
+  };
+  for (const t of tareas) {
+    if (!t.clienteId) continue;
+    const esMeso = t.clave.startsWith("meso:");
+    if (!esMeso && t.accion.texto !== "Mensaje") continue;
+    const datos = datosMensaje(t.clienteId);
+    if (!datos) continue;
+    const clave = esMeso ? "fin_meso" : t.clave.startsWith("apunta:") ? "no_apunta" : mensajeQueToca(datos);
+    t.mensaje = { datos, sugerido: clave ? (idDeClave.get(clave) ?? null) : null };
+  }
+
   const claves = tareas.map((t) => t.clave);
   const { data: marcadas } = claves.length
     ? await supabase.from("tareas_hoy").select("clave, fecha, estado").in("clave", claves)
@@ -738,6 +776,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
             apartadas={apartadas}
             hoy={hoyIso}
             pausados={pausados}
+            mensajesGuardados={mensajesGuardados}
           />
 
           <EntrenosPorVer

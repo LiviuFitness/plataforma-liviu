@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Check, ListChecks } from "lucide-react";
+import { Check, ListChecks, MessageCircle } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
+import HojaMensaje from "@/componentes/HojaMensaje";
+import type { DatosMensaje, MensajeGuardado } from "@/lib/mensajesGuardados";
 
 export type GrupoTarea = "urgente" | "semana" | "seguimiento";
 
@@ -19,6 +21,9 @@ export interface TareaHoy {
   accion: { texto: string; href: string; tono: "azul" | "verde" };
   /** Enlace a la ficha para pausarlo (solo en «no apunta») */
   pausar?: string;
+  /** Mensaje guardado: «Mensaje» abre la hoja con el que le toca ya
+   * rellenado (en las de meso, botón «Mensaje» aparte) */
+  mensaje?: { datos: DatosMensaje; sugerido: string | null };
 }
 
 const GRUPOS: Record<GrupoTarea, { titulo: string; color: string }> = {
@@ -43,6 +48,7 @@ export default function BandejaHoy({
   apartadas,
   hoy,
   pausados,
+  mensajesGuardados,
 }: {
   tareas: TareaHoy[];
   /** Marcadas otro día: no salen */
@@ -53,12 +59,14 @@ export default function BandejaHoy({
   apartadas: string[];
   hoy: string;
   pausados: { id: string; nombre: string; detalle: string }[];
+  mensajesGuardados: MensajeGuardado[];
 }) {
   const [hechas, setHechas] = useState(() => new Set(hechasHoy));
   const [luego, setLuego] = useState(() => new Set(apartadas));
   const [filtro, setFiltro] = useState<Filtro>("todo");
   const [verTodas, setVerTodas] = useState(false);
   const [error, setError] = useState("");
+  const [hojaDe, setHojaDe] = useState<TareaHoy | null>(null);
 
   const antes = new Set(hechasAntes);
   const vivas = tareas.filter((t) => !antes.has(t.clave) && !luego.has(t.clave));
@@ -147,14 +155,24 @@ export default function BandejaHoy({
           <div className="text-texto-2 text-[12.5px] leading-snug break-words mt-0.5">{t.texto}</div>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Link
-            href={t.accion.href}
-            className={`mini !w-auto !h-[34px] px-2.5 flex items-center text-[12.5px] whitespace-nowrap ${
-              t.accion.tono === "verde" ? "text-verde" : "text-acento"
-            }`}
-          >
-            {t.accion.texto}
-          </Link>
+          {t.mensaje && t.accion.texto === "Mensaje" ? null : (
+            <Link
+              href={t.accion.href}
+              className={`mini !w-auto !h-[34px] px-2.5 flex items-center text-[12.5px] whitespace-nowrap ${
+                t.accion.tono === "verde" ? "text-verde" : "text-acento"
+              }`}
+            >
+              {t.accion.texto}
+            </Link>
+          )}
+          {t.mensaje && (
+            <button
+              onClick={() => setHojaDe(t)}
+              className="mini !w-auto !h-[34px] px-2.5 flex items-center gap-1 text-[12.5px] whitespace-nowrap text-verde"
+            >
+              <MessageCircle size={13} className="shrink-0" /> Mensaje
+            </button>
+          )}
           {!hecha && (
             <div className="flex gap-2.5 text-[11.5px] text-atenuado">
               {t.pausar && (
@@ -174,6 +192,20 @@ export default function BandejaHoy({
 
   return (
     <section className="mb-5">
+      {hojaDe?.mensaje && hojaDe.clienteId && (
+        <HojaMensaje
+          clienteId={hojaDe.clienteId}
+          datos={hojaDe.mensaje.datos}
+          mensajes={mensajesGuardados}
+          sugerido={hojaDe.mensaje.sugerido}
+          motivo={hojaDe.texto}
+          onCerrar={() => setHojaDe(null)}
+          onEnviado={() => {
+            /* Mandado el mensaje, la tarea queda hecha (se puede desmarcar) */
+            if (!hechas.has(hojaDe.clave)) marcar(hojaDe.clave);
+          }}
+        />
+      )}
       <div className="flex items-center gap-2.5 mb-3 text-[13px] text-atenuado">
         <ListChecks size={16} className="shrink-0 text-acento" />
         <div className="flex-1 h-1.5 rounded-full bg-borde-2 overflow-hidden">

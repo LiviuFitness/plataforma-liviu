@@ -3,7 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ChevronRight, Eye, FileText } from "lucide-react";
+import { ArrowLeft, ChevronRight, Eye, FileText, MessageCircle, Send } from "lucide-react";
+import HojaMensaje from "@/componentes/HojaMensaje";
+import type { DatosMensaje, MensajeGuardado } from "@/lib/mensajesGuardados";
 import { AnilloAdherencia, Avatar } from "@/componentes/ui";
 import EditorRutina from "@/componentes/EditorRutina";
 import EditorDieta from "@/componentes/EditorDieta";
@@ -111,6 +113,7 @@ export default function FichaCliente({
   adherenciaDieta,
   etiquetas = [],
   etiquetasUsadas = [],
+  mensajeGuardado,
   mesoPreparado = null,
   historialDietas = [],
   suplementos = [],
@@ -161,6 +164,8 @@ export default function FichaCliente({
   adherenciaDieta: number | null;
   etiquetas?: Etiqueta[];
   etiquetasUsadas?: string[];
+  /** Mensaje guardado (WhatsApp): sus datos, las plantillas y la que le toca */
+  mensajeGuardado: { datos: DatosMensaje; mensajes: MensajeGuardado[]; sugerido: string | null };
 }) {
   const router = useRouter();
   const parametros = useSearchParams();
@@ -181,6 +186,7 @@ export default function FichaCliente({
   const [informeAbierto, setInformeAbierto] = useState(false);
   const [iaAbierta, setIaAbierta] = useState(false);
   const [borradorChat, setBorradorChat] = useState("");
+  const [hojaMensaje, setHojaMensaje] = useState(false);
 
   const nombrePila = perfil.nombre.split(" ")[0];
   const ultimoMensaje = mensajes[mensajes.length - 1] ?? null;
@@ -278,6 +284,35 @@ export default function FichaCliente({
             </span>
           </div>
         </div>
+
+        {/* Mensaje guardado (WhatsApp) con lo que le toca, y su chat */}
+        <div className="grid grid-cols-2 gap-2 mb-3">
+          <button
+            className="rounded-[12px] border border-verde/40 bg-verde/[0.07] text-verde min-h-[46px] px-2 font-semibold text-[14px] flex items-center justify-center gap-1.5"
+            onClick={() => setHojaMensaje(true)}
+          >
+            <Send size={15} className="shrink-0" /> Mensaje
+          </button>
+          <button
+            className="rounded-[12px] border border-borde-2 bg-campo min-h-[46px] px-2 font-semibold text-[14px] flex items-center justify-center gap-1.5"
+            onClick={() => abrir("chat")}
+          >
+            <MessageCircle size={15} className="shrink-0 text-acento" /> Chat
+            {chatPendiente && <span className="w-2 h-2 rounded-full bg-acento shrink-0" />}
+          </button>
+        </div>
+        {hojaMensaje && (
+          <HojaMensaje
+            clienteId={perfil.id}
+            datos={mensajeGuardado.datos}
+            mensajes={mensajeGuardado.mensajes}
+            sugerido={mensajeGuardado.sugerido}
+            onCerrar={() => setHojaMensaje(false)}
+            onEnviado={(como) => {
+              if (como === "chat") router.refresh();
+            }}
+          />
+        )}
 
         <PausaEtiquetas
           clienteId={perfil.id}

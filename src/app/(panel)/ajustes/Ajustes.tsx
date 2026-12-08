@@ -5,6 +5,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import CopiaSeguridad from "@/componentes/CopiaSeguridad";
 import GestionRespuestas, { type RespuestaRapida } from "@/componentes/GestionRespuestas";
+import GestionMensajesGuardados from "@/componentes/GestionMensajesGuardados";
+import type { MensajeGuardado } from "@/lib/mensajesGuardados";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import type { Perfil } from "@/lib/tipos";
 
@@ -16,11 +18,15 @@ export default function Ajustes({
   email,
   respuestas,
   respuestasDisponibles,
+  mensajesGuardados,
+  mensajesDisponibles,
 }: {
   perfil: Perfil;
   email: string;
   respuestas: RespuestaRapida[];
   respuestasDisponibles: boolean;
+  mensajesGuardados: MensajeGuardado[];
+  mensajesDisponibles: boolean;
 }) {
   const router = useRouter();
   const [nombre, setNombre] = useState(perfil.nombre);
@@ -106,6 +112,15 @@ export default function Ajustes({
       </p>
       <div className="mb-6">
         <GestionRespuestas respuestas={respuestas} disponible={respuestasDisponibles} />
+      </div>
+
+      <div className="titulo-seccion">Mensajes guardados</div>
+      <p className="text-atenuado text-[12.5px] -mt-1 mb-2.5">
+        Salen al tocar «Mensaje» en Hoy y en la ficha, ya con su nombre y sus datos. Los{" "}
+        <span className="text-acento font-semibold">huecos azules</span> se rellenan solos.
+      </p>
+      <div className="mb-6">
+        <GestionMensajesGuardados mensajes={mensajesGuardados} disponible={mensajesDisponibles} />
       </div>
 
       <PanelAvisos
