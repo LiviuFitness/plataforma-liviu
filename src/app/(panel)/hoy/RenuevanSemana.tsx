@@ -60,7 +60,7 @@ export default function RenuevanSemana({ filas }: { filas: FilaRenovacion[] }) {
                 <div className="text-texto-2 text-[12.5px] leading-snug break-words">
                   Plan {f.plan} ·{" "}
                   {f.vencida ? (
-                    <b className="text-peligro">sin cobrar {f.cuando}</b>
+                    <b className="text-aviso">sin cobrar {f.cuando}</b>
                   ) : (
                     <>
                       renueva <b className={f.pronto ? "text-acento" : "text-texto-2"}>{f.cuando}</b>

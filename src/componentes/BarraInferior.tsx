@@ -41,16 +41,11 @@ const PESTANAS = [
   { ruta: "/ajustes", etiqueta: "Ajustes", Icono: Settings, color: "#ffffff", incluye: [] as string[] },
 ];
 
-/** Navegación inferior fija del panel. En Clientes, cuántos te han
- * escrito y esperan respuesta. */
-export default function BarraInferior({
-  esperando = 0,
-  revisiones = 0,
-}: {
-  esperando?: number;
-  /** Revisiones que tocan hoy o van atrasadas */
-  revisiones?: number;
-}) {
+/** Navegación inferior fija del panel. El único número (y el único rojo)
+ * es el de Clientes: cuántos te han escrito y esperan respuesta. Lo demás
+ * (revisiones, mesos, cobros) espera a la revisión del sábado y no merece
+ * un contador rojo que agobie. */
+export default function BarraInferior({ esperando = 0 }: { esperando?: number }) {
   const ruta = usePathname();
   return (
     <nav
@@ -78,7 +73,7 @@ export default function BarraInferior({
             >
               <p.Icono size={20} strokeWidth={activa ? 2.4 : 2} />
               {(() => {
-                const n = p.ruta === "/clientes" ? esperando : p.ruta === "/revision" ? revisiones : 0;
+                const n = p.ruta === "/clientes" ? esperando : 0;
                 return n > 0 ? (
                   <span className="absolute -top-1.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-peligro text-white text-[10.5px] font-bold grid place-items-center border-2 border-fondo tabular-nums">
                     {n > 9 ? "9+" : n}

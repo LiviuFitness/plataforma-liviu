@@ -809,7 +809,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
                       : "Abrir el tablero de la semana"}
                   </div>
                 </div>
-                {revisionesYa.length > 0 && <span className="badge">{revisionesYa.length}</span>}
+                {revisionesYa.length > 0 && <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-campo border border-borde-2 text-texto-2 tabular-nums">{revisionesYa.length}</span>}
                 <ChevronRight size={16} className="text-atenuado shrink-0" />
               </div>
             </Link>
@@ -910,7 +910,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
             </div>
             <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
               <div className="titulo-tarjeta !text-[10px] !mb-1.5">En riesgo</div>
-              <div className={`num-grande !text-[23px] ${enRiesgo.length > 0 ? "text-peligro" : ""}`}>{enRiesgo.length}</div>
+              <div className={`num-grande !text-[23px] ${enRiesgo.length > 0 ? "text-aviso" : ""}`}>{enRiesgo.length}</div>
             </div>
           </div>
           <div className="text-atenuado text-[12px] -mt-3 mb-5 px-1 leading-snug">

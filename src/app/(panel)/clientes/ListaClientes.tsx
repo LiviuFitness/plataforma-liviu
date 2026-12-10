@@ -13,7 +13,9 @@ import { CLASE_ETIQUETA } from "./[id]/PausaEtiquetas";
 
 type Filtro = "todos" | "atencion" | "revision" | "renuevan" | "sin-rutina" | "sin-dieta" | "inactivos" | `etq:${string}`;
 
-const ANILLO = { riesgo: "var(--color-peligro)", atencion: "var(--color-aviso)", "al-dia": "var(--color-verde)" } as const;
+/* Sin rojo: el rojo queda solo para «Te escribe». Ámbar = necesita algo,
+ * gris = ojo, verde = al día. */
+const ANILLO = { riesgo: "var(--color-aviso)", atencion: "var(--color-atenuado)", "al-dia": "var(--color-verde)" } as const;
 const ORDEN_NIVEL = { riesgo: 0, atencion: 1, "al-dia": 2 } as const;
 const COLUMNAS = "minmax(0,1fr) 38px 62px 62px";
 
@@ -314,19 +316,30 @@ export default function ListaClientes({
                       <div className="min-w-0">
                         <div className="font-semibold text-[14px] leading-tight break-words">
                           {c.nombre}
+                          {/* El único rojo de la lista: te ha escrito y espera respuesta */}
                           {chatSinLeer[c.id] && (
-                            <MessageCircle size={13} className="text-acento inline-block align-[-1px] ml-1.5" fill="currentColor" aria-label="Te ha escrito" />
+                            <span className="inline-flex items-center gap-1 align-middle ml-1.5 rounded-full bg-peligro text-white text-[10.5px] font-bold px-1.5 py-px">
+                              <MessageCircle size={11} fill="currentColor" aria-hidden />
+                              Te escribe
+                            </span>
                           )}
-                          {(alertas[c.id] ?? 0) > 0 && <span className="badge inline-flex align-middle ml-1.5">{alertas[c.id]}</span>}
+                          {(alertas[c.id] ?? 0) > 0 && (
+                            <span
+                              className="inline-flex align-middle ml-1.5 rounded-full bg-campo border border-borde-2 text-atenuado text-[10.5px] font-bold px-1.5 py-px tabular-nums"
+                              title={`${alertas[c.id]} ${alertas[c.id] === 1 ? "aviso" : "avisos"}`}
+                            >
+                              {alertas[c.id]}
+                            </span>
+                          )}
                         </div>
                         <div
                           className={`text-[11.5px] leading-snug break-words ${
-                            aviso ? (!activo ? "text-atenuado" : estado.nivel === "riesgo" ? "text-peligro" : "text-aviso") : "text-atenuado"
+                            aviso && activo ? "text-texto-2" : "text-atenuado"
                           }`}
                         >
                           {aviso ?? actividad}
                           {activo && revision && revision.dias <= 3 && (
-                            <span className={`ml-1 font-bold ${revision.tono === "atrasada" ? "text-peligro" : "text-acento"}`}>
+                            <span className={`ml-1 font-semibold ${revision.tono === "atrasada" ? "text-aviso" : "text-texto-2"}`}>
                               · rev. {revision.corto}
                             </span>
                           )}
@@ -334,10 +347,8 @@ export default function ListaClientes({
                             <span
                               className={
                                 renovacion[c.id].tono === "peligro"
-                                  ? "text-peligro font-bold"
-                                  : renovacion[c.id].tono === "aviso"
-                                    ? "text-aviso font-semibold"
-                                    : "text-atenuado"
+                                  ? "text-aviso font-semibold"
+                                  : "text-atenuado"
                               }
                             >
                               {" · "}
@@ -386,7 +397,7 @@ export default function ListaClientes({
                           <div
                             className="text-[10.5px] font-semibold leading-tight"
                             style={{
-                              color: peso.pasada || peso.bien === null ? "var(--color-atenuado)" : peso.bien ? "var(--color-verde)" : "var(--color-peligro)",
+                              color: peso.pasada || peso.bien === null ? "var(--color-atenuado)" : peso.bien ? "var(--color-verde)" : "var(--color-aviso)",
                             }}
                           >
                             {peso.pasada
@@ -402,7 +413,7 @@ export default function ListaClientes({
                 );
               })}
           </section>
-          <div className="text-atenuado text-[11.5px] mb-6">Punto: verde al día · ámbar ojo · rojo necesita algo</div>
+          <div className="text-atenuado text-[11.5px] mb-6">Punto: verde al día · gris ojo · ámbar necesita algo · rojo solo si te ha escrito</div>
         </>
       )}
     </>
