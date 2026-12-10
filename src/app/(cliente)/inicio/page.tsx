@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
+import EntrenoAMedias from "@/componentes/EntrenoAMedias";
 import { aRutinaUI, diaQueToca, SELECT_RUTINA_COMPLETA, type FilaRutina } from "@/lib/rutinas";
 import { fraseDelDia, saludoSegunHora } from "@/lib/frases";
 import {
@@ -519,6 +520,9 @@ export default async function PaginaInicio() {
         {saludoSegunHora()}
         {nombrePila ? `, ${nombrePila}` : ""}
       </h1>
+
+      {/* Entreno que dejó a medias en este móvil: seguirlo o cerrarlo */}
+      <EntrenoAMedias clienteId={user.id} />
 
       {/* Sin avisos en ningún móvil: la tarjeta de avisos ya explica cómo
         * instalarla, así que no salen las dos */}

@@ -82,6 +82,23 @@ export default function VistaDietas({
   const hayAlimentos = comidas.some(
     (c) => (c.dieta_comida_alimentos ?? []).length > 0
   );
+  /* En la app del cliente, arriba cuenta lo que lleva hoy: la suma de
+   * las comidas que ha marcado con ✓, contra el total de su plan (lo
+   * pidieron los clientes: «si marco el desayuno, que ponga 57/1812»).
+   * La vista previa del entrenador sigue enseñando plan contra objetivo. */
+  const llevando = !!registro && hayAlimentos;
+  const comidasHechas = comidas.filter((c) => hechas.has(c.nombre));
+  const totalesHoy = sumar(
+    comidasHechas.flatMap((c) =>
+      itemsDeOpcion(c, 0)
+        .filter((i) => i.alimentos)
+        .map((i) => macrosDe(i.alimentos!, Number(i.gramos)))
+    )
+  );
+  const quedanComidas = comidas.length - comidasHechas.length;
+  /* Lo que se pinta: [valor, referencia] para kcal y cada macro */
+  const kcalArriba = llevando ? totalesHoy.kcal : totalesPlan.kcal;
+  const kcalRef = llevando ? totalesPlan.kcal : dieta.kcal_obj;
 
   return (
     <>
@@ -104,7 +121,8 @@ export default function VistaDietas({
 
       <section className="tarjeta tarjeta-verde">
         <div className="titulo-tarjeta">
-          OBJETIVO DIARIO{hayAmbas ? ` · ${tipo === "entreno" ? "ENTRENO" : "DESCANSO"}` : ""}
+          {llevando ? "LLEVAS HOY" : "OBJETIVO DIARIO"}
+          {hayAmbas ? ` · ${tipo === "entreno" ? "ENTRENO" : "DESCANSO"}` : ""}
         </div>
         {/* El número grande es lo que suma el plan, no el objetivo: lo que
          * el cliente quiere saber es cuánto va a comer hoy, y el objetivo
@@ -112,19 +130,28 @@ export default function VistaDietas({
          * 34 px para el objetivo y letra pequeña para el plan. */}
         <div className="flex items-baseline gap-1.5 mb-2">
           <span className="num-grande !text-[32px]" style={{ color: "var(--color-verde)" }}>
-            {hayAlimentos ? r(totalesPlan.kcal) : kcalAnimado}
+            {hayAlimentos ? r(kcalArriba) : kcalAnimado}
           </span>
           <span className="text-atenuado text-[14px]">
-            {hayAlimentos ? `/ ${dieta.kcal_obj} kcal` : "kcal"}
+            {hayAlimentos ? `/ ${r(kcalRef)} kcal` : "kcal"}
           </span>
         </div>
+        {llevando && (
+          <div className="text-atenuado text-[12.5px] -mt-1 mb-2.5">
+            {quedanComidas === 0
+              ? "¡Día completo! 💪"
+              : `Te quedan ${r(Math.max(0, totalesPlan.kcal - totalesHoy.kcal))} kcal en ${quedanComidas} ${
+                  quedanComidas === 1 ? "comida" : "comidas"
+                }`}
+          </div>
+        )}
         {hayAlimentos && (
           <div className="barra-capsula mb-4">
             <div
               className="barra-capsula-relleno"
               style={{
-                width: `${Math.min(100, (totalesPlan.kcal / dieta.kcal_obj) * 100)}%`,
-                "--tc": totalesPlan.kcal > dieta.kcal_obj * 1.05 ? "#E2B429" : "var(--color-verde)",
+                width: `${Math.min(100, (kcalArriba / (kcalRef || 1)) * 100)}%`,
+                "--tc": !llevando && kcalArriba > kcalRef * 1.05 ? "#E2B429" : "var(--color-verde)",
               } as React.CSSProperties}
             />
           </div>
@@ -137,9 +164,9 @@ export default function VistaDietas({
         <div className="grid grid-cols-3 gap-2.5">
           {(
             [
-              ["Proteína", dieta.prot_obj, totalesPlan.prot, INFO_MACRO.proteina.color],
-              ["Carbos", dieta.carb_obj, totalesPlan.carb, INFO_MACRO.carbohidratos.color],
-              ["Grasas", dieta.gras_obj, totalesPlan.gras, INFO_MACRO.grasas.color],
+              ["Proteína", llevando ? r1(totalesPlan.prot) : dieta.prot_obj, llevando ? totalesHoy.prot : totalesPlan.prot, INFO_MACRO.proteina.color],
+              ["Carbos", llevando ? r1(totalesPlan.carb) : dieta.carb_obj, llevando ? totalesHoy.carb : totalesPlan.carb, INFO_MACRO.carbohidratos.color],
+              ["Grasas", llevando ? r1(totalesPlan.gras) : dieta.gras_obj, llevando ? totalesHoy.gras : totalesPlan.gras, INFO_MACRO.grasas.color],
             ] as const
           ).map(([etiqueta, objetivo, plan2, color]) => (
             <div key={etiqueta}>
@@ -162,7 +189,7 @@ export default function VistaDietas({
                     className="barra-capsula-relleno"
                     style={{
                       width: `${Math.min(100, (plan2 / (objetivo || 1)) * 100)}%`,
-                      "--tc": plan2 > objetivo * 1.05 ? "#E2B429" : color,
+                      "--tc": !llevando && plan2 > objetivo * 1.05 ? "#E2B429" : color,
                     } as React.CSSProperties}
                   />
                 </div>

@@ -72,6 +72,9 @@ export interface SerieSesion {
   reps: string;
   rir: string;
   completada: boolean;
+  /** La añadió el cliente con «+» (no la pautó el entrenador): se puede
+   * quitar mientras esté vacía y sin marcar */
+  extra?: boolean;
 }
 
 export interface EjercicioSesion {
@@ -132,6 +135,9 @@ interface AutosaveSesion {
   descansoAcumuladoSeg?: number;
   expres?: boolean;
   gimnasioId?: string | null;
+  /** Para la tarjeta «Entreno a medias» de Inicio */
+  nombreDia?: string;
+  guardadoEn?: number;
 }
 
 /** Con gimnasio elegido, la referencia ("Hace 4 días", kg en gris) sale
@@ -200,6 +206,7 @@ function FilaSerie({
   onCambiarKg,
   onCambiarReps,
   onCambiarRir,
+  onQuitar,
 }: {
   serie: SerieSesion;
   activa: boolean;
@@ -210,8 +217,14 @@ function FilaSerie({
   onCambiarKg: (v: string) => void;
   onCambiarReps: (v: string) => void;
   onCambiarRir: (v: string) => void;
+  /** Solo en las añadidas por el cliente */
+  onQuitar?: () => void;
 }) {
   const info = INFO_TIPO_SERIE[serie.tipo];
+  /* Añadida sin querer: mientras siga vacía y sin marcar, en lugar del ✓
+   * sale una × para quitarla. Las pautadas por el entrenador, nunca. */
+  const quitable =
+    !!onQuitar && !!serie.extra && !serie.completada && !serie.kg.trim() && !serie.reps.trim() && !serie.rir.trim();
   const referenciaRir = (serie.rir || serie.rirPrescrito).trim();
   const hayRir = referenciaRir !== "";
   const esTecnica = hayRir && !esRir(referenciaRir);
@@ -375,6 +388,16 @@ function FilaSerie({
         />
       </label>
 
+      {quitable ? (
+        <button
+          type="button"
+          onClick={onQuitar}
+          aria-label="Quitar esta serie añadida"
+          className="w-10 h-10 shrink-0 rounded-[11px] cursor-pointer border border-peligro/45 bg-peligro/10 text-peligro flex items-center justify-center anim-pulsable"
+        >
+          <X size={17} strokeWidth={3} />
+        </button>
+      ) : (
       <button
         type="button"
         onClick={onCompletar}
@@ -387,6 +410,7 @@ function FilaSerie({
       >
         <Check size={17} strokeWidth={3} />
       </button>
+      )}
 
       {verParciales && (
         <button
@@ -505,6 +529,7 @@ export default function SesionEnCurso({
   const [tecnicaAbierta, setTecnicaAbierta] = useState<Record<string, boolean>>({});
   const [expandidoManual, setExpandidoManual] = useState<Record<string, boolean>>({});
   const [activaManual, setActivaManual] = useState<Record<string, number>>({});
+  const [hojaSalir, setHojaSalir] = useState(false);
   const [prToast, setPrToast] = useState<{ nombre: string; kg: number } | null>(null);
   const [tarjetaAbierta, setTarjetaAbierta] = useState(false);
   /* Entreno exprés: se elige antes de empezar */
@@ -673,6 +698,9 @@ export default function SesionEnCurso({
       setDescansoAcumuladoSeg(guardado.descansoAcumuladoSeg ?? 0);
       setExpres(!!guardado.expres);
       if (guardado.gimnasioId !== undefined) setGimnasioId(guardado.gimnasioId);
+      /* «Darlo por terminado con lo hecho» desde Inicio: directo al final */
+      if (guardado.fase === "entrenando" && new URLSearchParams(window.location.search).get("terminar") === "1")
+        setFase("final");
       /* eslint-enable react-hooks/set-state-in-effect */
     }
     hidratado.current = true;
@@ -686,9 +714,21 @@ export default function SesionEnCurso({
     if (!hidratado.current || fase === "previo") return;
     localStorage.setItem(
       claveAutosave(clienteId, diaId),
-      JSON.stringify({ fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId })
+      JSON.stringify({
+        fase,
+        inicio,
+        prsPre,
+        sensacion,
+        nota,
+        ejercicios,
+        descansoAcumuladoSeg,
+        expres,
+        gimnasioId,
+        nombreDia,
+        guardadoEn: Date.now(),
+      })
     );
-  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId]);
+  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId, nombreDia]);
 
   /* Reloj: tiempo de sesión y cuenta atrás del descanso */
   useEffect(() => {
@@ -748,8 +788,9 @@ export default function SesionEnCurso({
         if (i !== ei) return e;
         const ultima = e.series[e.series.length - 1];
         const nueva: SerieSesion = ultima
-          ? { ...ultima, kg: "", reps: "", rir: "", completada: false }
+          ? { ...ultima, kg: "", reps: "", rir: "", completada: false, extra: true }
           : {
+              extra: true,
               tipo: "efectiva",
               kgPrescrito: "",
               repsPrescrito: "",
@@ -762,6 +803,22 @@ export default function SesionEnCurso({
         return { ...e, series: [...e.series, nueva] };
       })
     );
+  }
+
+  /** Quita una serie que añadió el cliente (nunca una pautada) */
+  function quitarSerie(ei: number, si: number) {
+    setEjercicios((prev) =>
+      prev.map((e, i) =>
+        i !== ei || !e.series[si]?.extra ? e : { ...e, series: e.series.filter((_, j) => j !== si) }
+      )
+    );
+    const id = ejercicios[ei]?.rutinaEjercicioId;
+    if (id)
+      setActivaManual((prev) => {
+        const resto = { ...prev };
+        delete resto[id];
+        return resto;
+      });
   }
 
   /** La fila "activa" (fondo resaltado) es la primera serie pendiente,
@@ -1269,12 +1326,13 @@ export default function SesionEnCurso({
       );
   }
 
+  /** Salir a medias: si ya hay series hechas, se pregunta qué hacer
+   * (seguir luego, guardar lo hecho o descartarlo) */
   function salir() {
-    if (
-      completadas > 0 &&
-      !confirm("La sesión no está guardada. ¿Salir sin guardar?")
-    )
+    if (completadas > 0) {
+      setHojaSalir(true);
       return;
+    }
     borrarAutosave(clienteId, diaId);
     router.push(volverA);
   }
@@ -1973,6 +2031,7 @@ export default function SesionEnCurso({
                         onCambiarKg={(v) => parchearSerie(ei, si, { kg: v })}
                         onCambiarReps={(v) => parchearSerie(ei, si, { reps: v })}
                         onCambiarRir={(v) => parchearSerie(ei, si, { rir: v })}
+                        onQuitar={() => quitarSerie(ei, si)}
                       />
                     ))}
                   </div>
@@ -2142,6 +2201,65 @@ export default function SesionEnCurso({
             Terminar antes de tiempo
           </button>
         ))}
+
+      {hojaSalir && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-[3px] z-40 flex items-end justify-center anim-fondo-aparece"
+          onClick={() => setHojaSalir(false)}
+        >
+          <div
+            className="w-full max-w-[480px] bg-[#0E1215] border border-borde rounded-t-[20px] p-[18px] anim-hoja-sube"
+            onClick={(e) => e.stopPropagation()}
+            style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 18px)" }}
+            role="dialog"
+            aria-label="Salir del entreno"
+          >
+            <div className="font-bold text-[17px] mb-0.5">¿Qué hacemos con este entreno?</div>
+            <div className="text-atenuado text-[13px] mb-3">
+              Llevas {ejercicios.filter((e) => e.series.length > 0 && e.series.every((x) => x.completada)).length} de{" "}
+              {ejercicios.length} ejercicios ({completadas} {completadas === 1 ? "serie" : "series"}).
+            </div>
+            {(
+              [
+                {
+                  titulo: "Seguir luego",
+                  texto: "Se queda guardado tal cual y lo retomas desde Inicio cuando quieras.",
+                  clase: "border-acento bg-acento/10 text-acento",
+                  accion: () => router.push(volverA),
+                },
+                {
+                  titulo: "Terminar y guardar lo hecho",
+                  texto: `Cuenta como entreno con las ${completadas} ${completadas === 1 ? "serie" : "series"} que has hecho.`,
+                  clase: "border-borde-2 bg-campo",
+                  accion: () => {
+                    setHojaSalir(false);
+                    setFase("final");
+                  },
+                },
+                {
+                  titulo: "Salir sin guardar",
+                  texto: "Se borra lo de hoy.",
+                  clase: "border-borde-2 bg-campo text-peligro",
+                  accion: () => {
+                    borrarAutosave(clienteId, diaId);
+                    router.push(volverA);
+                  },
+                },
+              ] as const
+            ).map((o) => (
+              <button
+                key={o.titulo}
+                type="button"
+                onClick={o.accion}
+                className={`w-full text-left rounded-[14px] border px-3.5 py-2.5 mb-2 min-h-[56px] anim-pulsable ${o.clase}`}
+              >
+                <span className="block font-bold text-[15px]">{o.titulo}</span>
+                <span className="block text-atenuado text-[12.5px] leading-snug mt-0.5">{o.texto}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Aviso de récord — se retira solo */}
       {prToast && (
