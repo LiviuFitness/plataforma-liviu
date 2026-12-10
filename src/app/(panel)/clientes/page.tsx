@@ -9,7 +9,8 @@ import { ritmoPorDefecto } from "@/lib/revision";
 
 export const dynamic = "force-dynamic";
 
-/** Pantalla "Clientes": listado con buscador y filtros. */
+/** Pantalla "Clientes": una carpeta por cliente, con las carpetas
+ * especiales «Pausados y bajas» y «Sin acceso a la app» arriba. */
 export default async function PaginaClientes() {
   const supabase = await crearClienteServidor();
 
@@ -51,7 +52,7 @@ export default async function PaginaClientes() {
       .not("cliente_id", "is", null),
     supabase
       .from("dietas")
-      .select("cliente_id")
+      .select("cliente_id, numero")
       .eq("activa", true)
       .eq("tipo", "entreno")
       .not("cliente_id", "is", null),
@@ -212,6 +213,10 @@ export default async function PaginaClientes() {
       renovacion={renovacion}
       sinAcceso={sinAcceso}
       conDieta={[...new Set((dietasActivas ?? []).map((d) => d.cliente_id as string))]}
+      /* Dieta_16: el número de su dieta activa, como en tus carpetas */
+      dietaNum={Object.fromEntries(
+        (dietasActivas ?? []).filter((d) => d.numero != null).map((d) => [d.cliente_id as string, d.numero as number])
+      )}
       etiquetas={(etiquetasBruto ?? []).reduce<Record<string, { texto: string; color: string }[]>>((m, e) => {
         (m[e.cliente_id as string] ??= []).push({ texto: e.texto as string, color: e.color as string });
         return m;
