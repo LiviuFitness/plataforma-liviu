@@ -42,7 +42,7 @@ function leerPlataforma(): Plataforma {
 }
 const nada = () => () => {};
 
-export default function TarjetaAvisos({ usuarioId }: { usuarioId: string }) {
+export default function TarjetaAvisos({ usuarioId, entrenador = false }: { usuarioId: string; entrenador?: boolean }) {
   const plataforma = useSyncExternalStore(nada, leerPlataforma, () => null);
   const [estado, setEstado] = useState<EstadoAvisos>("cargando");
   const [paso, setPaso] = useState(0);
@@ -88,7 +88,9 @@ export default function TarjetaAvisos({ usuarioId }: { usuarioId: string }) {
       <section className="tarjeta tarjeta-acento anim-entrada-1 !mb-3" style={{ background: "linear-gradient(135deg, rgba(41,171,226,.16), rgba(41,171,226,.04))" }}>
         <div className="font-bold text-[17px] leading-tight">🔔 Activa tus avisos</div>
         <div className="text-texto-2 text-[13.5px] leading-snug mt-1 mb-3">
-          Así te llegan los mensajes de Liviu, los recordatorios de entrenar y cuando revise tu entreno. Son 20 segundos.
+          {entrenador
+            ? "Así te llega cuándo un cliente acaba el meso, quién renueva hoy, los mensajes y los entrenos terminados. Hazlo en tu móvil: son 20 segundos."
+            : "Así te llegan los mensajes de Liviu, los recordatorios de entrenar y cuando revise tu entreno. Son 20 segundos."}
         </div>
 
         {estado === "bloqueado" ? (

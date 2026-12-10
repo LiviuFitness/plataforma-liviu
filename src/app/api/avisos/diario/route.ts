@@ -250,23 +250,42 @@ export async function GET(request: Request) {
       const idsDias = candidatas.flatMap((r) => ((r.rutina_dias ?? []) as { id: string }[]).map((d) => d.id));
       const { data: hechas } = await db.from("sesiones").select("dia_id").in("dia_id", idsDias);
       const conSesion = new Set((hechas ?? []).map((x) => x.dia_id as string));
+      const terminadas: { id: string; cliente: string; nombre: string; total: number }[] = [];
       for (const r of candidatas) {
-        const dias = (r.rutina_dias ?? []) as { id: string; semana: number }[];
+        const dias = (r.rutina_dias ?? []) as { id: string; semana: number; opcional?: boolean }[];
         const total = Math.max(...dias.map((d) => d.semana));
         /* Los días opcionales no hacen falta para dar la semana por hecha */
-        const penultima = (dias as { id: string; semana: number; opcional?: boolean }[]).filter(
-          (d) => d.semana === total - 1 && !d.opcional
-        );
+        const penultima = dias.filter((d) => d.semana === total - 1 && !d.opcional);
         const terminada = Number(r.semana_actual) >= total || (penultima.length > 0 && penultima.every((d) => conSesion.has(d.id)));
-        if (!terminada) continue;
-        const n = await enviarAvisos(idsEntrenador, "revision", () => ({
-          titulo: `Nuevo mesociclo para ${pila.get(r.cliente_id as string) ?? "un cliente"}`,
-          cuerpo: `Ha terminado la semana ${total - 1} de ${total} de «${r.nombre}». Prepárale el siguiente.`,
-          url: `/clientes/${r.cliente_id}?vista=entreno`,
-          etiqueta: `mesociclo-${r.id}`,
-        }));
-        enviadosMesociclo += n;
-        await db.from("rutinas").update({ aviso_fin_meso_en: new Date().toISOString() }).eq("id", r.id);
+        if (terminada) terminadas.push({ id: r.id as string, cliente: r.cliente_id as string, nombre: r.nombre as string, total });
+      }
+      if (terminadas.length > 0) {
+        /* Uno solo con todos: varios a la vez serían ruido */
+        const nombres = terminadas.map((t) => pila.get(t.cliente) ?? "un cliente");
+        const lista = nombres.length <= 4 ? nombres.join(", ").replace(/, ([^,]*)$/, " y $1") : `${nombres.slice(0, 4).join(", ")} y ${nombres.length - 4} más`;
+        const uno = terminadas[0];
+        enviadosMesociclo = await enviarAvisos(idsEntrenador, "revision", () =>
+          terminadas.length === 1
+            ? {
+                titulo: `Nuevo mesociclo para ${nombres[0]}`,
+                cuerpo: `Ha terminado la semana ${uno.total - 1} de ${uno.total} de «${uno.nombre}». Prepárale el siguiente.`,
+                url: `/clientes/${uno.cliente}?vista=entreno`,
+                etiqueta: `mesociclo-${uno.id}`,
+              }
+            : {
+                titulo: `${terminadas.length} clientes acaban el mesociclo`,
+                cuerpo: `${lista}. Prepárales el siguiente: los tienes en Hoy.`,
+                url: "/hoy",
+                etiqueta: "mesociclos",
+              }
+        );
+        /* Solo cuenta como avisado si te ha llegado: sin avisos activados
+         * se vuelve a intentar al día siguiente */
+        if (enviadosMesociclo > 0)
+          await db
+            .from("rutinas")
+            .update({ aviso_fin_meso_en: new Date().toISOString() })
+            .in("id", terminadas.map((t) => t.id));
       }
     }
   }

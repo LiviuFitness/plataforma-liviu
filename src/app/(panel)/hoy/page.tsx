@@ -12,7 +12,8 @@ import {
   HeartPulse,
   Flame,
 } from "lucide-react";
-import { crearClienteServidor } from "@/lib/supabase/servidor";
+import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
+import TarjetaAvisos from "@/componentes/TarjetaAvisos";
 import { Avatar, IconoTarjeta } from "@/componentes/ui";
 import { estadoRevision, hoyMadrid } from "@/lib/revisionCliente";
 import type { Alerta } from "@/lib/tipos";
@@ -68,6 +69,12 @@ function agrupar(filas: { cliente_id: string; fecha: string }[]): Map<string, st
 export default async function PaginaHoy({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const resumen = (await searchParams).vista === "resumen";
   const supabase = await crearClienteServidor();
+  const yo = await obtenerUsuario();
+  /* ¿Tiene los avisos activados en algún dispositivo? Sin ellos no le
+   * llega el de fin de meso ni ninguno */
+  const { count: misAvisos } = yo
+    ? await supabase.from("push_suscripciones").select("endpoint", { count: "exact", head: true }).eq("usuario_id", yo.id)
+    : { count: 1 };
 
   const [
     { data: clientes },
@@ -747,6 +754,8 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
     <>
       <h1 className="h1">Hoy</h1>
       <div className="sub mb-4 first-letter:uppercase">{fecha}</div>
+
+      {yo && (misAvisos ?? 0) === 0 && <TarjetaAvisos usuarioId={yo.id} entrenador />}
 
       <div className="flex gap-1 p-1 rounded-[12px] bg-campo border border-borde-2 mb-4">
         {(
