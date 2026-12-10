@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ChevronRight, Eye, FileText, MessageCircle, Send } from "lucide-react";
+import TelefonoCliente from "./TelefonoCliente";
 import HojaMensaje from "@/componentes/HojaMensaje";
 import type { DatosMensaje, MensajeGuardado } from "@/lib/mensajesGuardados";
 import { AnilloAdherencia, Avatar } from "@/componentes/ui";
@@ -301,6 +302,7 @@ export default function FichaCliente({
             {chatPendiente && <span className="w-2 h-2 rounded-full bg-acento shrink-0" />}
           </button>
         </div>
+        <TelefonoCliente clienteId={perfil.id} pila={nombrePila} />
         {hojaMensaje && (
           <HojaMensaje
             clienteId={perfil.id}

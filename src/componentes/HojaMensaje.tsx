@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, Check, Copy, MessageCircle, X } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { avisarMensaje } from "@/lib/avisos";
+import { enlaceWhatsApp, verTelefono } from "@/lib/telefono";
 import {
   CUANDO_SALE,
   rellenar,
@@ -58,6 +59,18 @@ export default function HojaMensaje({
   const [enviando, setEnviando] = useState(false);
   const [hecho, setHecho] = useState<"chat" | "copiado" | null>(null);
   const [error, setError] = useState("");
+  /* Su móvil, si lo tiene guardado: WhatsApp abre su chat directamente */
+  const [telefono, setTelefono] = useState<string | null>(null);
+  useEffect(() => {
+    crearClienteNavegador()
+      .from("profiles")
+      .select("telefono")
+      .eq("id", clienteId)
+      .single()
+      .then(({ data, error: e }) => {
+        if (!e) setTelefono((data as { telefono: string | null } | null)?.telefono ?? null);
+      });
+  }, [clienteId]);
 
   function elegir(id: string) {
     const r = inicial(id);
@@ -188,7 +201,7 @@ export default function HojaMensaje({
             )}
 
             <a
-              href={vacio ? undefined : `https://wa.me/?text=${encodeURIComponent(texto.trim())}`}
+              href={vacio ? undefined : enlaceWhatsApp(texto.trim(), telefono)}
               target="_blank"
               rel="noreferrer"
               onClick={(e) => {
@@ -207,7 +220,9 @@ export default function HojaMensaje({
               <LogoWhatsApp /> Enviar por WhatsApp
             </a>
             <div className="text-atenuado text-[12px] leading-snug mt-1.5">
-              Se abre WhatsApp con el texto puesto; solo eliges a {pila} y das a enviar.
+              {telefono
+                ? `Se abre el chat de ${pila} (${verTelefono(telefono)}) con el texto puesto; solo das a enviar.`
+                : `Se abre WhatsApp con el texto puesto; solo eliges a ${pila} y das a enviar.`}
             </div>
             <div className="grid grid-cols-2 gap-2 mt-2.5">
               <button

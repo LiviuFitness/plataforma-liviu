@@ -18,8 +18,9 @@ import {
   type RevisionPresencial,
 } from "@/lib/historial";
 import { sumarDias } from "@/lib/revisionSemanal";
+import LineaTiempo, { type DietaLinea, type PerimetrosApp } from "./LineaTiempo";
 
-type Pestana = "semanas" | "medidas" | "salud" | "mesociclos";
+type Pestana = "tiempo" | "semanas" | "medidas" | "salud" | "mesociclos";
 
 interface Peso {
   fecha: string;
@@ -84,6 +85,9 @@ export interface DatosHistorial {
   presenciales: RevisionPresencial[];
   rutinas: Rutina[];
   sesiones: Sesion[];
+  /** Para la línea de tiempo */
+  dietas?: DietaLinea[];
+  perimetrosApp?: PerimetrosApp[];
   /** Solo la maqueta: series ya cargadas */
   seriesMock?: SerieHecha[];
 }
@@ -100,7 +104,7 @@ export default function TabHistorial({
   /** Solo para la maqueta (dev-mock) */
   mock?: DatosHistorial;
 }) {
-  const [pestana, setPestana] = useState<Pestana>("semanas");
+  const [pestana, setPestana] = useState<Pestana>("tiempo");
   const [datos, setDatos] = useState<DatosHistorial | null>(mock ?? null);
   const [error, setError] = useState("");
 
@@ -108,7 +112,7 @@ export default function TabHistorial({
     if (mock) return;
     (async () => {
       const db = crearClienteNavegador();
-      const [r1, r2, r3, r4, r5, r6] = await Promise.all([
+      const [r1, r2, r3, r4, r5, r6, r7, r8] = await Promise.all([
         db.from("registro_semanal").select("*").eq("cliente_id", clienteId).order("semana", { ascending: false }),
         db.from("medidas").select("fecha, peso, hora").eq("cliente_id", clienteId).not("peso", "is", null).order("fecha"),
         db
@@ -127,6 +131,13 @@ export default function TabHistorial({
           .select("id, fecha_inicio, fecha_aproximada, rutina_dias ( rutina_id, semana )")
           .eq("cliente_id", clienteId)
           .order("fecha_inicio"),
+        db.from("dietas").select("creada_en, kcal_obj").eq("cliente_id", clienteId).eq("tipo", "entreno").order("creada_en"),
+        db
+          .from("medidas")
+          .select("fecha, cuello, hombros, pecho, brazo, cintura, cadera, pierna, gemelo")
+          .eq("cliente_id", clienteId)
+          .or("cuello.not.is.null,hombros.not.is.null,pecho.not.is.null,brazo.not.is.null,cintura.not.is.null,cadera.not.is.null,pierna.not.is.null,gemelo.not.is.null")
+          .order("fecha"),
       ]);
       const fallo = [r1, r2, r3, r4, r5, r6].find((r) => r.error);
       if (fallo) setError("No se pudo cargar el historial.");
@@ -137,6 +148,8 @@ export default function TabHistorial({
         presenciales: (r4.data ?? []) as RevisionPresencial[],
         rutinas: (r5.data ?? []) as Rutina[],
         sesiones: (r6.data ?? []) as unknown as Sesion[],
+        dietas: ((r7.data ?? []) as DietaLinea[]).map((d) => ({ ...d, kcal_obj: Number(d.kcal_obj) })),
+        perimetrosApp: (r8.data ?? []) as PerimetrosApp[],
       });
     })();
   }, [clienteId, mock]);
@@ -147,6 +160,7 @@ export default function TabHistorial({
       <div className="flex flex-wrap gap-1.5 mb-4">
         {(
           [
+            ["tiempo", "Línea de tiempo"],
             ["semanas", "Semanas"],
             ["medidas", "Medidas"],
             ["salud", "Salud"],
@@ -161,6 +175,16 @@ export default function TabHistorial({
       {error && <div className="text-peligro text-[13.5px] mb-3">{error}</div>}
       {!datos ? (
         <div className="text-atenuado text-[13.5px]">Cargando…</div>
+      ) : pestana === "tiempo" ? (
+        <LineaTiempo
+          pesos={datos.pesos}
+          registros={datos.registros}
+          presenciales={datos.presenciales}
+          perimetrosApp={datos.perimetrosApp ?? []}
+          dietas={datos.dietas ?? []}
+          rutinas={datos.rutinas}
+          sesiones={datos.sesiones}
+        />
       ) : pestana === "semanas" ? (
         <Semanas {...datos} />
       ) : pestana === "medidas" ? (
