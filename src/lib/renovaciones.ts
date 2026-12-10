@@ -4,7 +4,7 @@ const MESES_PLAN: Record<Plan, number> = { mensual: 1, trimestral: 3 };
 
 /** Suma meses sin desbordar: 31 de enero + 1 mes = 28/29 de febrero,
  * no 3 de marzo. */
-function sumarMeses(base: Date, meses: number): Date {
+export function sumarMeses(base: Date, meses: number): Date {
   const d = new Date(base.getFullYear(), base.getMonth() + meses, 1);
   const ultimoDia = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
   d.setDate(Math.min(base.getDate(), ultimoDia));

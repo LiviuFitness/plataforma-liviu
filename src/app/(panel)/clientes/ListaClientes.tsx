@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Folder, FolderKey, FolderX, Megaphone, MessageCircle, Search, UserPlus } from "lucide-react";
+import { ArrowLeft, ChevronRight, Folder, FolderKey, FolderX, Megaphone, MessageCircle, Search, Table2, UserPlus } from "lucide-react";
 import { estadoRevision } from "@/lib/revisionCliente";
 import { estadoCliente } from "@/lib/estadoCliente";
 import HojaMensajeVarios from "@/componentes/HojaMensajeVarios";
@@ -175,6 +175,13 @@ export default function ListaClientes({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {/* En el ordenador: todos en una tabla, como la hoja INGRESOS */}
+            <Link
+              href="/clientes/tabla"
+              className="ghost !py-2 !px-3 hidden md:flex items-center gap-1.5 text-[13px] shrink-0"
+            >
+              <Table2 size={15} /> Tabla
+            </Link>
             {FILTROS[0].n > 0 && (
               <button
                 className="mini !w-[38px] !h-[38px]"

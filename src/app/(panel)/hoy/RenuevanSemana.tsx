@@ -63,7 +63,9 @@ export default function RenuevanSemana({ filas }: { filas: FilaRenovacion[] }) {
                     <b className="text-aviso">sin cobrar {f.cuando}</b>
                   ) : (
                     <>
-                      renueva <b className={f.pronto ? "text-acento" : "text-texto-2"}>{f.cuando}</b>
+                      {/* Ya cobrada y con la fecha pasada: «renovó», no «renueva» */}
+                      {f.pagoId && f.enDias < 0 ? "renovó" : "renueva"}{" "}
+                      <b className={f.pronto ? "text-acento" : "text-texto-2"}>{f.cuando}</b>
                     </>
                   )}
                 </div>
