@@ -6,6 +6,8 @@ import {
   sugerenciaAjusteKcal,
 } from "@/lib/revision";
 import RondaRevision, { type FichaRonda } from "./RondaRevision";
+import RevisionSabado from "./RevisionSabado";
+import { cargarRevisionSabado } from "@/lib/revisionSabado";
 import { adherenciaDieta } from "@/lib/adherenciaDieta";
 
 import { SELECT_DIETA_COMPLETA, type ComidaEstructurada } from "@/lib/dietas";
@@ -18,12 +20,20 @@ export const dynamic = "force-dynamic";
 const DIA = 86400000;
 
 /**
- * Revisiones: el tablero de la semana y, al abrir a alguien, todo lo que
- * hace falta para decidir su ajuste de dieta y de entreno.
+ * Revisiones. Por defecto, la revisión semanal del sábado por bloques
+ * (DIETA, CONTACTAR, ENTRENO, COBROS, BAJAS). Con ?vista=ronda, el tablero
+ * de la semana y, al abrir a alguien, todo lo que hace falta para decidir
+ * su ajuste de dieta y de entreno.
  */
-export default async function PaginaRevision() {
+export default async function PaginaRevision({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const supabase = await crearClienteServidor();
-  const hoyISO = hoyMadrid(new Date().getTime());
+  const ahora = new Date().getTime();
+  const hoyISO = hoyMadrid(ahora);
+  /* Por defecto, la revisión del sábado por bloques; la ronda cliente a
+   * cliente (con el informe) sigue en ?vista=ronda */
+  if ((await searchParams).vista !== "ronda") {
+    return <RevisionSabado datos={await cargarRevisionSabado(supabase, hoyISO, ahora)} />;
+  }
   const lunes = lunesDe(hoyISO);
   const lunesPasado = new Date(new Date(lunes + "T00:00:00").getTime() - 7 * DIA)
     .toISOString()
