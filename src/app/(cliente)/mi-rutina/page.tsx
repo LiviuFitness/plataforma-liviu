@@ -14,14 +14,15 @@ export const dynamic = "force-dynamic";
  * tenía un día era entrar a entrenarlo, y solo se podían empezar los
  * días que la Home listaba debajo de la tarjeta de hoy.
  */
-export default async function PaginaMiRutina() {
+export default async function PaginaMiRutina({ searchParams }: { searchParams: Promise<{ r?: string }> }) {
   const supabase = await crearClienteServidor();
   const user = await obtenerUsuario();
   if (!user) redirect("/login");
+  const { r } = await searchParams;
 
   const lunes = inicioSemana().toISOString();
 
-  const [{ data: rutinaFila }, { data: sesiones }] = await Promise.all([
+  const [{ data: principalFila }, { data: sesiones }, { data: altFila }] = await Promise.all([
     supabase
       .from("rutinas")
       .select(SELECT_RUTINA_COMPLETA)
@@ -38,7 +39,28 @@ export default async function PaginaMiRutina() {
       .eq("cliente_id", user.id)
       .order("fecha_inicio", { ascending: false })
       .limit(60),
+    // La alternativa (p. ej. «en casa»): si el SQL aún no está pegado, falla y no sale
+    supabase
+      .from("rutinas")
+      .select(SELECT_RUTINA_COMPLETA)
+      .eq("cliente_id", user.id)
+      .eq("alternativa", true)
+      .eq("activa", false)
+      .order("creada_en", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
+
+  const verAlt = r === "alt" && !!altFila;
+  const rutinaFila = verAlt ? altFila : principalFila;
+  const opciones =
+    principalFila && altFila
+      ? {
+          principal: (principalFila as unknown as { nombre: string }).nombre || "Principal",
+          alternativa: (altFila as unknown as { nombre: string }).nombre || "Alternativa",
+          viendo: verAlt ? ("alternativa" as const) : ("principal" as const),
+        }
+      : null;
 
   const completa = rutinaFila ? aRutinaUI(rutinaFila as unknown as FilaRutina) : null;
   const dias =
@@ -60,6 +82,7 @@ export default async function PaginaMiRutina() {
       dias={dias}
       hechosEstaSemana={[...hechosEstaSemana]}
       idSiguiente={siguiente?.id ?? null}
+      opciones={opciones}
     />
   );
 }

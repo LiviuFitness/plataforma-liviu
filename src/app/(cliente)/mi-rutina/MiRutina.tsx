@@ -55,6 +55,7 @@ export default function MiRutina({
   idSiguiente,
   hrefSesion,
   textoEmpezar,
+  opciones,
 }: {
   nombreRutina: string;
   notas: string;
@@ -65,6 +66,8 @@ export default function MiRutina({
   /** El entrenador, en "Ver como": "Empezar" abre la sesión presencial */
   hrefSesion?: (diaId: string) => string;
   textoEmpezar?: string;
+  /** Si tiene rutina alternativa (p. ej. gimnasio / en casa): elige cuál ver */
+  opciones?: { principal: string; alternativa: string; viendo: "principal" | "alternativa" } | null;
 }) {
   const hechos = new Set(hechosEstaSemana);
   // Abierto de partida el día que toca: entrar y ver ya qué te espera
@@ -93,6 +96,29 @@ export default function MiRutina({
       <div className="sub mb-4">
         {nombreRutina ? `${nombreRutina} · ` : ""}semana {semana}
       </div>
+
+      {opciones && (
+        <div className="mb-4">
+          <div className="text-atenuado text-[11px] font-bold tracking-[0.08em] uppercase mb-2">¿Dónde entrenas hoy?</div>
+          <div className="grid grid-cols-2 gap-2" role="tablist">
+            {(["principal", "alternativa"] as const).map((k) => {
+              const activo = opciones.viendo === k;
+              return (
+                <Link
+                  key={k}
+                  href={k === "principal" ? "/mi-rutina" : "/mi-rutina?r=alt"}
+                  replace
+                  role="tab"
+                  aria-selected={activo}
+                  className={`chip !rounded-xl !px-3 !py-2.5 !text-[13px] leading-snug text-center justify-center break-words ${activo ? "chip-activo" : ""}`}
+                >
+                  {opciones[k]}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {notas && (
         <div className="banner !mb-3">

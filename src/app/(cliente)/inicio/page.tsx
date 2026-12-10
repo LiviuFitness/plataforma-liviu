@@ -318,6 +318,24 @@ export default async function PaginaInicio() {
   // Próximo día sugerido: el siguiente obligatorio al último que entrenó
   const proximoDia = rutina ? diaQueToca(rutina.dias, listaSesiones) : null;
 
+  /* Rutina alternativa (p. ej. «en casa»): debajo del entreno de hoy sale
+   * su siguiente día, para que elija dónde entrena. Sin el SQL pegado, no sale. */
+  const { data: altFila } = rutina
+    ? await supabase
+        .from("rutinas")
+        .select(SELECT_RUTINA_COMPLETA)
+        .eq("cliente_id", user.id)
+        .eq("alternativa", true)
+        .eq("activa", false)
+        .order("creada_en", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    : { data: null };
+  const altRutina = altFila ? aRutinaUI(altFila as unknown as FilaRutina) : null;
+  const altProximo = altRutina
+    ? diaQueToca(altRutina.dias.filter((d) => d.semana === altRutina.semana_actual), listaSesiones)
+    : null;
+
   /* Microciclo: en qué semana del mesociclo va y cuántas sesiones lleva
    * de ella. Al hacer tantas como días obligatorios, pasa sola a la
    * siguiente (trigger avanzar_microciclo), como en el Excel de Liviu. */
@@ -563,6 +581,19 @@ export default async function PaginaInicio() {
             >
               Empezar sesión →
             </Link>
+            {altRutina && altProximo && (
+              <Link
+                href={`/sesion/${altProximo.id}`}
+                className="flex items-center justify-between gap-3 mt-2.5 px-3.5 py-3 rounded-xl border border-borde-2 bg-campo text-[13px] leading-snug"
+              >
+                <span className="min-w-0">
+                  <span className="text-atenuado">¿Hoy toca en otro sitio? </span>
+                  <b className="text-white">{altProximo.nombre}</b>
+                  <span className="text-atenuado"> · {altRutina.nombre}</span>
+                </span>
+                <span className="text-acento font-semibold shrink-0">Hacer →</span>
+              </Link>
+            )}
 
             {/* Por dónde va: la semana de su mesociclo, no la del calendario */}
             <div className="pt-3.5 mt-4 border-t border-borde">
