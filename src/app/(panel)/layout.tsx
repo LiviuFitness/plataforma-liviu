@@ -21,21 +21,28 @@ export default async function LayoutPanel({
 
   if (!user) redirect("/login");
 
-  const { data: perfil } = await supabase
-    .from("profiles")
-    .select("rol, nombre")
-    .eq("id", user.id)
-    .maybeSingle();
+  /* Las tres consultas a la vez: antes iban una detrás de otra y cada
+   * una era un viaje más a la base de datos en cada pantalla */
+  const [{ data: perfil }, { data: ultimos }, { count: revisionesHoy }] = await Promise.all([
+    supabase.from("profiles").select("rol, nombre").eq("id", user.id).maybeSingle(),
+    /* Clientes cuyo último mensaje es suyo: esperan tu respuesta */
+    supabase
+      .from("mensajes")
+      .select("cliente_id, remitente")
+      .order("creado_en", { ascending: false })
+      .limit(400),
+    /* Revisiones que tocan hoy o van atrasadas: el número de su pestaña */
+    supabase
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("rol", "cliente")
+      .eq("estado", "activo")
+      .lte("proxima_revision", hoyMadrid(new Date().getTime())),
+  ]);
 
   // Los clientes tienen su propia app en /inicio
   if (perfil?.rol !== "entrenador") redirect("/inicio");
 
-  /* Clientes cuyo último mensaje es suyo: esperan tu respuesta */
-  const { data: ultimos } = await supabase
-    .from("mensajes")
-    .select("cliente_id, remitente")
-    .order("creado_en", { ascending: false })
-    .limit(400);
   const vistos = new Set<string>();
   let esperando = 0;
   for (const m of ultimos ?? []) {
@@ -43,14 +50,6 @@ export default async function LayoutPanel({
     vistos.add(m.cliente_id as string);
     if (m.remitente === "cliente") esperando++;
   }
-
-  /* Revisiones que tocan hoy o van atrasadas: el número de su pestaña */
-  const { count: revisionesHoy } = await supabase
-    .from("profiles")
-    .select("id", { count: "exact", head: true })
-    .eq("rol", "cliente")
-    .eq("estado", "activo")
-    .lte("proxima_revision", hoyMadrid(new Date().getTime()));
 
   return (
     /* La barra del panel es más baja que la del cliente (68 px frente a
