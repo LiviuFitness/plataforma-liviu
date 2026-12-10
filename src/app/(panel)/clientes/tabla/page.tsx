@@ -3,6 +3,7 @@ import type { Perfil, Plan } from "@/lib/tipos";
 import { ritmoPorDefecto } from "@/lib/revision";
 import type { FilaTabla } from "@/lib/tablaClientes";
 import TablaClientes from "./TablaClientes";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 export const dynamic = "force-dynamic";
 
@@ -102,7 +103,7 @@ export default async function PaginaTablaClientes() {
     const activa = rs.find((r) => r.activa);
     let meso: FilaTabla["meso"] = null;
     if (activa) {
-      const total = Math.max(1, ...((activa.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
+      const total = semanasDelMeso(((activa.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
       const num = Number(String(activa.nombre ?? "").match(/mesociclo\s*(\d+)/i)?.[1] ?? 0);
       meso = { n: Math.max(num, rs.filter((r) => !r.empieza_tras || r.activa).length), semana: Math.min(Number(activa.semana_actual ?? 1), total), total };
     }

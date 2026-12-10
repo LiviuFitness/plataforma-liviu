@@ -11,6 +11,7 @@ import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import AvatarEjercicio from "@/componentes/AvatarEjercicio";
 import { asignarMicrociclos, fuerzaEstimada } from "@/lib/microciclos";
 import type { RutinaUI } from "@/lib/tipos";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 export type FilaSesionHoja = {
   id: string;
@@ -54,7 +55,7 @@ export default function HojaMesociclo({
   const [dia, setDia] = useState(0);
   const hoja = useRef<HTMLDivElement>(null);
 
-  const total = Math.max(1, ...rutina.dias.map((d) => d.semana));
+  const total = semanasDelMeso(rutina.dias.map((d) => d.semana));
   const semana = Math.min(rutina.semana_actual, total);
   /* Las sesiones de la semana en curso, en su orden: son las pestañas */
   const diasSemana = rutina.dias

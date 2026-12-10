@@ -226,6 +226,22 @@ export default function RevisionSabado({ datos }: { datos: DatosSabado }) {
 
       <Bloque b="entreno" hecho={hechos.has("entreno")} titulo={`Mesos por preparar · ${datos.mesosYa.length + datos.mesosLuego.length}`}>
         {datos.mesosYa.length + datos.mesosLuego.length === 0 && <Vacio texto="Ningún mesociclo acaba esta semana ni la que viene." />}
+        {/* Todos los mesos son de 12 semanas: quien va por su última semana
+          * cargada se quedaría sin entreno nuevo */}
+        {(datos.faltanCargar ?? []).length > 0 && (
+          <>
+            <div className="text-[12px] font-bold tracking-[0.08em] uppercase text-aviso">Faltan semanas por cargar</div>
+            <div className="flex flex-wrap gap-1.5">
+              {(datos.faltanCargar ?? []).map((m) => (
+                <Link key={m.id} href={`/clientes/${m.id}?vista=entreno`}>
+                  <Chip>
+                    {pila(m.nombre)} · {m.texto}
+                  </Chip>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
         {datos.mesosYa.length > 0 && (
           <>
             <div className="text-[12px] font-bold tracking-[0.08em] uppercase text-atenuado">Acaban esta semana</div>

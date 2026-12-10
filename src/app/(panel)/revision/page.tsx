@@ -15,6 +15,7 @@ import type { Dieta } from "@/lib/tipos";
 import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/lib/listosSubir";
 import { hoyMadrid } from "@/lib/revisionCliente";
 import { informe as calcularInforme, semanaDelInforme, type EntradaCliente } from "@/lib/informeSemanal";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 export const dynamic = "force-dynamic";
 
 const DIA = 86400000;
@@ -209,7 +210,7 @@ export default async function PaginaRevision({ searchParams }: { searchParams: P
       entrenos: (sesionesSeries ?? []).filter((s) => s.cliente_id === c.id).map((s) => enMadrid(s.fecha_inicio as string)),
       objetivoEntrenos: objetivo,
       semanaRutina: rutina ? Number(rutina.semana_actual) : null,
-      totalSemanas: Math.max(1, ...((rutina?.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana)),
+      totalSemanas: semanasDelMeso(((rutina?.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana)),
       respuestas: respuestasClave,
       textos,
       series: (sesionesSeries ?? [])
@@ -241,7 +242,7 @@ export default async function PaginaRevision({ searchParams }: { searchParams: P
       cadaSemanas: (c.revision_cada_semanas as number | null) ?? 4,
       listos: listos.filter((l) => l.clienteId === c.id),
       semanaRutina: rutina ? Number(rutina.semana_actual) : null,
-      totalSemanas: Math.max(1, ...diasRutina.map((d) => d.semana)),
+      totalSemanas: semanasDelMeso(diasRutina.map((d) => d.semana)),
       hecha: hecha ? { delta: Number(hecha.delta_kcal), subidas: Number(hecha.subidas), nota: (hecha.nota as string | null) ?? null } : null,
       ritmo,
       entrenos: diasPasada,

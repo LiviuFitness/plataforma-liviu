@@ -32,6 +32,7 @@ import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 
 import { clienteServicio } from "@/lib/push";
 import { esSinAcceso } from "@/lib/accesoClientes";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 export const dynamic = "force-dynamic";
 
 /** Ficha de cliente: carga todos los datos y los pasa al componente de pestañas. */
@@ -290,7 +291,7 @@ export default async function PaginaFichaCliente({
     diasDeAlta: perfil.fecha_alta ? Math.floor((ahora - new Date(perfil.fecha_alta).getTime()) / 86400000) : 0,
     meso: rutina ? ((rutina as { nombre?: string | null }).nombre ?? null) : null,
     semana: rutina ? Number((rutina as { semana_actual?: number }).semana_actual ?? 1) : null,
-    total: semanasRutina.length ? Math.max(...semanasRutina) : null,
+    total: semanasRutina.length ? semanasDelMeso(semanasRutina) : null,
     plan: (perfil.plan as string | null) ?? null,
     fechaRenovacion: renovacion ? fechaLarga(renovacion.pendiente.fecha) : null,
     renuevaEn: renovacion ? renovacion.pendiente.enDias : null,
@@ -307,7 +308,7 @@ export default async function PaginaFichaCliente({
       semana_actual: (r.semana_actual as number | null) ?? null,
       creada_en: r.creada_en as string,
       empieza_tras: (r.empieza_tras as string | null) ?? null,
-      semanas: Math.max(1, ...((r.rutina_dias ?? []) as { semana: number }[]).map((x) => x.semana)),
+      semanas: semanasDelMeso(((r.rutina_dias ?? []) as { semana: number }[]).map((x) => x.semana)),
     })),
     dietas: (historialDietas ?? []) as DietaHistorial[],
     pesos: ((medidas ?? []) as Medida[])

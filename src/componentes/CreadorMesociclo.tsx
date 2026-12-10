@@ -30,6 +30,7 @@ import {
 } from "@/lib/creadorMeso";
 import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 import type { Ejercicio, RutinaUI } from "@/lib/tipos";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 /**
  * Crear un mesociclo como en la plantilla MESOCICLO de su Excel, en
@@ -79,7 +80,7 @@ export default function CreadorMesociclo({
 }) {
   const router = useRouter();
   const clave = `meso-borrador:${clienteId}`;
-  const total = rutina ? Math.max(1, ...rutina.dias.map((d) => d.semana)) : 0;
+  const total = rutina ? semanasDelMeso(rutina.dias.map((d) => d.semana)) : 0;
   const notasAntes = leerNotas(rutina?.notas);
   const sesionesAntes = rutina ? new Set(rutina.dias.filter((d) => !d.opcional).map((d) => d.orden)).size : 4;
 

@@ -27,8 +27,9 @@ import MensajesSugeridos from "./MensajesSugeridos";
 import { type Recordatorio } from "./Recordatorios";
 import GrupoPanel from "@/componentes/GrupoPanel";
 import EntrenosPorVer from "./EntrenosPorVer";
-import VistaPendiente from "./VistaPendiente";
+import VistaPendiente, { type MesoPorPreparar } from "./VistaPendiente";
 import { clientesSinLeer } from "@/lib/chatSinLeer";
+import { faltanSemanas, semanasDelMeso, textoSemanas } from "@/lib/semanasMeso";
 
 interface RecordSemana {
   cliente_id: string;
@@ -219,7 +220,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
   const rutinasFin = (rutinasMeso ?? [])
     .map((r) => {
       const dias = (r.rutina_dias ?? []) as { id: string; semana: number }[];
-      return { ...r, dias, total: Math.max(0, ...dias.map((d) => d.semana)) };
+      return { ...r, dias, total: dias.length ? semanasDelMeso(dias.map((d) => d.semana)) : 0 };
     })
     .filter((r) => activosIds.has(r.cliente_id as string) && r.total >= 4 && Number(r.semana_actual) >= r.total - 1);
   const diasPenultima = rutinasFin.flatMap((r) => r.dias.filter((d) => d.semana === r.total - 1).map((d) => d.id));
@@ -649,6 +650,24 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
   const mesosYa = mesociclos.filter((m) => m.semana >= m.total || m.completa);
   const mesosLuego = mesociclos.filter((m) => !(m.semana >= m.total || m.completa));
 
+  /* Semanas sin cargar: todos los mesos son de 12 semanas. Si va por su
+   * última semana cargada (o por una que no tiene días), avisa para que
+   * no se quede sin entreno sin que te enteres. */
+  const faltanCargar: MesoPorPreparar[] = (rutinasMeso ?? []).flatMap((r) => {
+    if (!activosIds.has(r.cliente_id as string)) return [];
+    const semana = Number(r.semana_actual);
+    const f = faltanSemanas(((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana), semana);
+    if (!f) return [];
+    return [{
+      clienteId: r.cliente_id as string,
+      rutinaId: r.id as string,
+      nombre: (listaClientes.find((c) => c.id === r.cliente_id)?.nombre as string) ?? "Cliente",
+      estado: f.sinEntreno
+        ? `Va por la semana ${semana} y no está cargada: no tiene qué entrenar`
+        : `Va por la semana ${semana}, la última cargada · faltan la ${textoSemanas(f.faltan)}`,
+    }];
+  });
+
   /* Lo que espera a la revisión del sábado (ya no sale suelto en Hoy) */
   const noApuntan = listaClientes
     .map((c) => {
@@ -681,9 +700,10 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       titulo: "Mesos por preparar",
       color: "var(--color-dorado)",
       sub:
-        mesociclos.length === 0
+        (mesociclos.length === 0
           ? "Ninguno acaba pronto"
-          : `${mesosYa.length} ${mesosYa.length === 1 ? "acaba" : "acaban"} · ${mesosLuego.length} la semana que viene`,
+          : `${mesosYa.length} ${mesosYa.length === 1 ? "acaba" : "acaban"} · ${mesosLuego.length} la semana que viene`) +
+        (faltanCargar.length ? ` · ${faltanCargar.length} sin semanas cargadas` : ""),
     },
     {
       clave: "revision",
@@ -740,6 +760,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
             abierta={abierta?.clave ?? null}
             mesosYa={mesosYa}
             mesosLuego={mesosLuego}
+            faltanCargar={faltanCargar}
             revisionesSemana={revisionesSemana}
             noApuntan={noApuntan}
             tocaRevisar={tocaRevisar}

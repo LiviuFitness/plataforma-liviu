@@ -7,6 +7,7 @@ import { estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
 import { estadosAcceso } from "@/lib/accesoServidor";
 import { ritmoPorDefecto } from "@/lib/revision";
 import { clientesSinLeer } from "@/lib/chatSinLeer";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 export const dynamic = "force-dynamic";
 
@@ -132,7 +133,7 @@ export default async function PaginaClientes() {
   /* Mesociclo de cada cliente: semana en curso y semanas que tiene */
   const mesociclo: Record<string, { semana: number; total: number }> = {};
   for (const r of rutinasActivas ?? []) {
-    const total = Math.max(1, ...((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
+    const total = semanasDelMeso(((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
     mesociclo[r.cliente_id as string] = { semana: Math.min(r.semana_actual as number, total), total };
   }
   /* Nº de mesociclos: el del nombre del actual («Mesociclo 7») o, si se

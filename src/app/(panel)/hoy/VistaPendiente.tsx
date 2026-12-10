@@ -77,6 +77,7 @@ export default function VistaPendiente({
   abierta: claveAbierta,
   mesosYa,
   mesosLuego,
+  faltanCargar = [],
   revisionesSemana,
   noApuntan,
   tocaRevisar,
@@ -97,6 +98,8 @@ export default function VistaPendiente({
   abierta: string | null;
   mesosYa: MesoPorPreparar[];
   mesosLuego: MesoPorPreparar[];
+  /** Van por su última semana cargada (o por una sin cargar): faltan semanas hasta la 12 */
+  faltanCargar?: MesoPorPreparar[];
   revisionesSemana: { id: string; nombre: string; dias: number; corto: string }[];
   noApuntan: { id: string; nombre: string; dias: number | null }[];
   tocaRevisar: { clienteId: string; nombre: string; dias: number; nuncaAjustada: boolean; estancadoSemanas: number }[];
@@ -193,6 +196,13 @@ export default function VistaPendiente({
 
       {abierta?.clave === "mesos" && (
         <GrupoPanel titulo="MESOS POR PREPARAR" Icono={FolderOpen} color={abierta.color}>
+          {faltanCargar.length > 0 && (
+            <Lista titulo="Faltan semanas por cargar">
+              {faltanCargar.map((m) => (
+                <FilaCarpeta key={m.rutinaId} id={m.clienteId} foto={fotos[m.clienteId] ?? null} nombre={m.nombre} texto={m.estado} accion={{ texto: "Cargar", href: `/clientes/${m.clienteId}?vista=entreno` }} />
+              ))}
+            </Lista>
+          )}
           {(mesosYa.length + mesosLuego.length) === 0 && <div className="text-atenuado text-[13.5px] py-2 mb-2">Ningún mesociclo acaba esta semana ni la que viene.</div>}
           {mesosYa.length > 0 && (
             <Lista titulo="Acaban esta semana">

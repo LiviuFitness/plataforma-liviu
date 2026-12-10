@@ -4,6 +4,7 @@ import { estadoRenovacion } from "@/lib/renovaciones";
 import { fechaLarga, type DatosMensaje, type MensajeGuardado } from "@/lib/mensajesGuardados";
 import { cargarMensajesGuardados } from "@/lib/mensajesGuardadosServidor";
 import type { Plan } from "@/lib/tipos";
+import { faltanSemanas, semanasDelMeso, textoSemanas } from "@/lib/semanasMeso";
 
 type Db = Awaited<ReturnType<typeof crearClienteServidor>>;
 
@@ -25,6 +26,8 @@ export interface DatosSabado {
   contactar: { id: string; nombre: string; dias: number | null; datos: DatosMensaje }[];
   mesosYa: { id: string; nombre: string; semana: number; total: number }[];
   mesosLuego: { id: string; nombre: string; semana: number; total: number }[];
+  /** Van por su última semana cargada (o una sin cargar): faltan semanas hasta la 12 */
+  faltanCargar: { id: string; nombre: string; texto: string }[];
   /** Renovaciones del mes: pendientes (o vencidas) y ya cobradas */
   cobros: { id: string; nombre: string; fecha: string; importe: number | null; vencida: boolean; pagado: boolean }[];
   nombreMes: string;
@@ -128,13 +131,22 @@ export async function cargarRevisionSabado(supabase: Db, hoyISO: string, ahora: 
   const hechosDias = new Set((sesiones ?? []).map((s) => s.dia_id as string | null).filter(Boolean) as string[]);
   const mesosYa: DatosSabado["mesosYa"] = [];
   const mesosLuego: DatosSabado["mesosLuego"] = [];
+  const faltanCargar: DatosSabado["faltanCargar"] = [];
   const rutinaDe = new Map<string, { nombre: string | null; semana: number; total: number }>();
   for (const r of rutinas ?? []) {
     if (!ids.has(r.cliente_id as string)) continue;
     const dias = (r.rutina_dias ?? []) as { id: string; semana: number }[];
-    const total = Math.max(0, ...dias.map((d) => d.semana));
+    const total = dias.length ? semanasDelMeso(dias.map((d) => d.semana)) : 0;
     const semana = Number(r.semana_actual);
     rutinaDe.set(r.cliente_id as string, { nombre: (r.nombre as string | null) ?? null, semana, total });
+    const falta = faltanSemanas(dias.map((d) => d.semana), semana);
+    if (falta) {
+      faltanCargar.push({
+        id: r.cliente_id as string,
+        nombre: lista.find((c) => c.id === r.cliente_id)?.nombre as string,
+        texto: falta.sinEntreno ? `S${semana} sin cargar` : `faltan ${textoSemanas(falta.faltan)}`,
+      });
+    }
     if (total < 4 || semana < total - 1) continue;
     const penultima = dias.filter((d) => d.semana === total - 1);
     const completa = penultima.length > 0 && penultima.every((d) => hechosDias.has(d.id));
@@ -255,6 +267,7 @@ export async function cargarRevisionSabado(supabase: Db, hoyISO: string, ahora: 
     contactar,
     mesosYa: mesosYa.sort((a, b) => a.nombre.localeCompare(b.nombre)),
     mesosLuego: mesosLuego.sort((a, b) => a.nombre.localeCompare(b.nombre)),
+    faltanCargar: faltanCargar.sort((a, b) => a.nombre.localeCompare(b.nombre)),
     cobros,
     nombreMes: hoy.toLocaleDateString("es-ES", { month: "long" }),
     bajas,

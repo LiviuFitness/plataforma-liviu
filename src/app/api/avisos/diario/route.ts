@@ -3,6 +3,7 @@ import { proximaRenovacion } from "@/lib/renovaciones";
 import type { Plan } from "@/lib/tipos";
 import { calcularRevisionSemanal, ritmoPorDefecto, sugerenciaAjusteKcal } from "@/lib/revision";
 import { informeDeLaSemana, avisoDelInforme } from "@/lib/entradasInforme";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 export const dynamic = "force-dynamic";
 
@@ -242,7 +243,7 @@ export async function GET(request: Request) {
     const activos = new Set((clientes ?? []).map((c) => c.id as string));
     const candidatas = (rutinasMeso ?? []).filter((r) => {
       const dias = (r.rutina_dias ?? []) as { id: string; semana: number }[];
-      const total = Math.max(0, ...dias.map((d) => d.semana));
+      const total = dias.length ? semanasDelMeso(dias.map((d) => d.semana)) : 0;
       return activos.has(r.cliente_id as string) && total >= 4 && Number(r.semana_actual) >= total - 1;
     });
     if (candidatas.length > 0) {
@@ -253,7 +254,7 @@ export async function GET(request: Request) {
       const terminadas: { id: string; cliente: string; nombre: string; total: number }[] = [];
       for (const r of candidatas) {
         const dias = (r.rutina_dias ?? []) as { id: string; semana: number; opcional?: boolean }[];
-        const total = Math.max(...dias.map((d) => d.semana));
+        const total = semanasDelMeso(dias.map((d) => d.semana));
         /* Los días opcionales no hacen falta para dar la semana por hecha */
         const penultima = dias.filter((d) => d.semana === total - 1 && !d.opcional);
         const terminada = Number(r.semana_actual) >= total || (penultima.length > 0 && penultima.every((d) => conSesion.has(d.id)));
