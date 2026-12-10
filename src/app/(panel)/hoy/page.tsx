@@ -28,6 +28,7 @@ import { type Recordatorio } from "./Recordatorios";
 import GrupoPanel from "@/componentes/GrupoPanel";
 import EntrenosPorVer from "./EntrenosPorVer";
 import VistaPendiente from "./VistaPendiente";
+import { clientesSinLeer } from "@/lib/chatSinLeer";
 
 interface RecordSemana {
   cliente_id: string;
@@ -127,7 +128,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       .eq("estado", "nuevo"),
     supabase
       .from("mensajes")
-      .select("cliente_id, remitente, creado_en, texto, imagen")
+      .select("id, cliente_id, remitente, creado_en, texto, imagen")
       .order("creado_en", { ascending: false })
       .limit(500),
     /* "Toca revisar la dieta": la dieta de entreno activa de cada uno,
@@ -378,7 +379,10 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       ultimoMensajeTuyo.set(m.cliente_id, new Date(m.creado_en).getTime());
     }
   }
-  const esperandoRespuesta = listaClientes.filter((c) => chatSinResponder.get(c.id));
+  /* «Te esperan»: te han escrito y aún no has abierto su chat (en
+   * cuanto lo abres, sale de aquí y del número de la barra) */
+  const sinLeer = await clientesSinLeer(supabase, (mensajes ?? []) as { id: string; cliente_id: string; remitente: string }[]);
+  const esperandoRespuesta = listaClientes.filter((c) => chatSinResponder.get(c.id) && sinLeer.has(c.id));
 
   /* La semana, cliente a cliente: siete casillas de lunes a domingo.
    * Sustituye a "Actividad reciente", que repetía los mismos nombres que

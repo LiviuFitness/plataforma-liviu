@@ -4,6 +4,7 @@ import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import { Logo } from "@/componentes/ui";
 import BarraInferior from "@/componentes/BarraInferior";
 import BotonSalir from "@/componentes/BotonSalir";
+import { clientesSinLeer } from "@/lib/chatSinLeer";
 import InsigniaApp from "@/componentes/InsigniaApp";
 
 /**
@@ -24,10 +25,10 @@ export default async function LayoutPanel({
    * una era un viaje más a la base de datos en cada pantalla */
   const [{ data: perfil }, { data: ultimos }] = await Promise.all([
     supabase.from("profiles").select("rol, nombre").eq("id", user.id).maybeSingle(),
-    /* Clientes cuyo último mensaje es suyo: esperan tu respuesta */
+    /* Clientes cuyo último mensaje es suyo y aún no has abierto su chat */
     supabase
       .from("mensajes")
-      .select("cliente_id, remitente")
+      .select("id, cliente_id, remitente")
       .order("creado_en", { ascending: false })
       .limit(400),
   ]);
@@ -35,13 +36,7 @@ export default async function LayoutPanel({
   // Los clientes tienen su propia app en /inicio
   if (perfil?.rol !== "entrenador") redirect("/inicio");
 
-  const vistos = new Set<string>();
-  let esperando = 0;
-  for (const m of ultimos ?? []) {
-    if (vistos.has(m.cliente_id as string)) continue;
-    vistos.add(m.cliente_id as string);
-    if (m.remitente === "cliente") esperando++;
-  }
+  const esperando = (await clientesSinLeer(supabase, (ultimos ?? []) as { id: string; cliente_id: string; remitente: string }[])).size;
 
   return (
     /* La barra del panel es más baja que la del cliente (68 px frente a

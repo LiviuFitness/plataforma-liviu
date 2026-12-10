@@ -6,6 +6,7 @@ import type { Perfil } from "@/lib/tipos";
 import { estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
 import { estadosAcceso } from "@/lib/accesoServidor";
 import { ritmoPorDefecto } from "@/lib/revision";
+import { clientesSinLeer } from "@/lib/chatSinLeer";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export default async function PaginaClientes() {
       .limit(300),
     supabase
       .from("mensajes")
-      .select("cliente_id, remitente")
+      .select("id, cliente_id, remitente")
       .order("creado_en", { ascending: false })
       .limit(500),
     /* Quién tiene ya plan: con el traspaso de clientes, "a quién le
@@ -104,13 +105,10 @@ export default async function PaginaClientes() {
     }
   }
 
-  // Chat pendiente de responder: el último mensaje del hilo lo mandó el cliente
-  const chatSinLeer = new Map<string, boolean>();
-  for (const m of mensajes ?? []) {
-    if (!chatSinLeer.has(m.cliente_id)) {
-      chatSinLeer.set(m.cliente_id, m.remitente === "cliente");
-    }
-  }
+  /* «Te escribe»: te ha escrito y aún no has abierto su chat (lo
+   * mismo que cuenta «Te esperan» en Hoy y el número de la barra) */
+  const sinLeer = await clientesSinLeer(supabase, (mensajes ?? []) as { id: string; cliente_id: string; remitente: string }[]);
+  const chatSinLeer = new Map<string, boolean>([...sinLeer].map((id) => [id, true]));
 
   /* Para el mensaje a varios: quién no ha entrenado desde el lunes */
   const diasDesdeLunes = (new Date(ahora).getDay() + 6) % 7;
