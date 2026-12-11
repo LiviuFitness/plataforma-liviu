@@ -228,6 +228,12 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
     ? await supabase.from("sesiones").select("dia_id").in("dia_id", diasPenultima)
     : { data: [] as { dia_id: string }[] };
   const hechosPenultima = new Set((sesionesPenultima ?? []).map((x) => x.dia_id as string));
+  /* Borradores de meso ya empezados (guardados en la cuenta); sin la
+   * tabla todavía, la consulta falla y no se marca ninguno */
+  const { data: borradoresMeso } = rutinasFin.length
+    ? await supabase.from("borradores_meso").select("cliente_id").in("cliente_id", rutinasFin.map((r) => r.cliente_id as string))
+    : { data: [] as { cliente_id: string }[] };
+  const conBorrador = new Set((borradoresMeso ?? []).map((b) => b.cliente_id as string));
   const mesociclos = rutinasFin.map((r) => {
     const penultima = r.dias.filter((d) => d.semana === r.total - 1);
     const completa = penultima.length > 0 && penultima.every((d) => hechosPenultima.has(d.id));
@@ -238,12 +244,13 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       total: r.total,
       completa,
       nombre: (listaClientes.find((c) => c.id === r.cliente_id)?.nombre as string) ?? "Cliente",
+      borrador: conBorrador.has(r.cliente_id as string),
       estado:
-        Number(r.semana_actual) >= r.total
+        (Number(r.semana_actual) >= r.total
           ? `En la última semana (${r.total} de ${r.total})`
           : completa
             ? `Semana ${r.total - 1} de ${r.total} completada · le queda 1`
-            : `En la semana ${r.total - 1} de ${r.total}`,
+            : `En la semana ${r.total - 1} de ${r.total}`) + (conBorrador.has(r.cliente_id as string) ? " · meso nuevo empezado" : ""),
     };
   });
   const fotoDe = new Map(listaClientes.map((c) => [c.id as string, (c.avatar_url as string | null) ?? null]));

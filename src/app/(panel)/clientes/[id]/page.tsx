@@ -258,7 +258,7 @@ export default async function PaginaFichaCliente({
   ]);
 
   /* Mensaje guardado: lo que se sabe de él para rellenar la plantilla */
-  const [mensajesGuardados, { data: ultimaSesion }, { data: pagosCliente }, { data: rutinasCliente }] = await Promise.all([
+  const [mensajesGuardados, { data: ultimaSesion }, { data: pagosCliente }, { data: rutinasCliente }, { data: borradorMeso }] = await Promise.all([
     cargarMensajesGuardados(supabase),
     supabase
       .from("sesiones")
@@ -274,6 +274,8 @@ export default async function PaginaFichaCliente({
       .select("id, nombre, activa, semana_actual, creada_en, empieza_tras, rutina_dias ( semana )")
       .eq("cliente_id", id)
       .eq("es_plantilla", false),
+    /* Meso nuevo empezado (si aún no existe la tabla, sale vacío) */
+    supabase.from("borradores_meso").select("datos, actualizado_en").eq("cliente_id", id).maybeSingle(),
   ]);
   const semanasRutina = rutina
     ? aRutinaUI(rutina as unknown as FilaRutina).dias.map((d) => d.semana)
@@ -300,7 +302,11 @@ export default async function PaginaFichaCliente({
 
   /* La carpeta del cliente, como en Drive: Entreno, Dietas, Peso y
    * revisiones, Pagos */
+  const datosBorrador = borradorMeso?.datos as { cab?: { nombre?: string } } | undefined;
   const carpetas = armarCarpetas({
+    borrador: borradorMeso
+      ? { nombre: datosBorrador?.cab?.nombre?.trim() || "Mesociclo nuevo", guardado: borradorMeso.actualizado_en as string }
+      : null,
     rutinas: (rutinasCliente ?? []).map((r) => ({
       id: r.id as string,
       nombre: (r.nombre as string | null) ?? null,

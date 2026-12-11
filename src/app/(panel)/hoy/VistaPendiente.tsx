@@ -16,6 +16,8 @@ export interface MesoPorPreparar {
   rutinaId: string;
   nombre: string;
   estado: string;
+  /** Ya tiene el meso nuevo empezado (borrador guardado en la cuenta) */
+  borrador?: boolean;
 }
 
 const euros = (n: number) => `${n.toLocaleString("es-ES", { maximumFractionDigits: 0 })} €`;
@@ -207,14 +209,14 @@ export default function VistaPendiente({
           {mesosYa.length > 0 && (
             <Lista titulo="Acaban esta semana">
               {mesosYa.map((m) => (
-                <FilaCarpeta key={m.rutinaId} id={m.clienteId} foto={fotos[m.clienteId] ?? null} nombre={m.nombre} texto={m.estado} accion={{ texto: "Crear meso", href: `/clientes/${m.clienteId}?vista=entreno` }} />
+                <FilaCarpeta key={m.rutinaId} id={m.clienteId} foto={fotos[m.clienteId] ?? null} nombre={m.nombre} texto={m.estado} accion={{ texto: m.borrador ? "Seguir meso" : "Crear meso", href: `/clientes/${m.clienteId}?vista=entreno` }} />
               ))}
             </Lista>
           )}
           {mesosLuego.length > 0 && (
             <Lista titulo="La semana que viene">
               {mesosLuego.map((m) => (
-                <FilaCarpeta key={m.rutinaId} id={m.clienteId} foto={fotos[m.clienteId] ?? null} nombre={m.nombre} texto={m.estado} accion={{ texto: "Crear meso", href: `/clientes/${m.clienteId}?vista=entreno` }} />
+                <FilaCarpeta key={m.rutinaId} id={m.clienteId} foto={fotos[m.clienteId] ?? null} nombre={m.nombre} texto={m.estado} accion={{ texto: m.borrador ? "Seguir meso" : "Crear meso", href: `/clientes/${m.clienteId}?vista=entreno` }} />
               ))}
             </Lista>
           )}

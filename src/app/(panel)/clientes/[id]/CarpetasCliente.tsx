@@ -79,7 +79,7 @@ export default function CarpetasCliente({ carpetas }: { carpetas: CarpetaCliente
                         {i.detalle && <span className="block text-atenuado text-[12.5px] leading-snug break-words">{i.detalle}</span>}
                       </span>
                       {i.marca && (
-                        <span className={`text-[11px] font-bold shrink-0 ${i.marca === "ACTUAL" ? "text-verde" : "text-atenuado"}`}>
+                        <span className={`text-[11px] font-bold shrink-0 ${i.marca === "ACTUAL" ? "text-verde" : i.marca === "BORRADOR" ? "text-acento" : "text-atenuado"}`}>
                           {i.marca}
                         </span>
                       )}

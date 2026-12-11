@@ -25,6 +25,8 @@ export type DatosCarpetas = {
   /** «renueva el 4 ene» / «sin cobrar desde el 2 dic» */
   renovacion: string | null;
   hoyISO: string;
+  /** Meso nuevo empezado y sin crear (borrador guardado en la cuenta) */
+  borrador?: { nombre: string; guardado: string } | null;
 };
 
 const MOSTRAR = 3;
@@ -75,6 +77,15 @@ export function armarCarpetas(d: DatosCarpetas): CarpetaCliente[] {
       if (r.empieza_tras) return { titulo, detalle: `${otroNombre}Empieza al acabar el actual`, marca: "PREPARADO" };
       return { titulo, detalle: `${otroNombre}Terminado · ${r.semanas} ${r.semanas === 1 ? "semana" : "semanas"}`, apagado: true };
     });
+  if (d.borrador) {
+    const n = Number(d.borrador.nombre.match(/(\d+)\s*$/)?.[1] ?? 0) || Math.max(0, ...numerada.map((x) => x.n)) + 1;
+    entreno.unshift({
+      titulo: `MESOCICLO_${dos(n)}`,
+      detalle: `Borrador sin crear · guardado el ${fechaCorta(d.borrador.guardado)}`,
+      marca: "BORRADOR",
+      vista: "entreno" as const,
+    });
+  }
   const actual = numerada.find((x) => x.r.activa);
 
   /* ---- Dietas: las de día de entreno, Dieta_01… (su número guardado) */

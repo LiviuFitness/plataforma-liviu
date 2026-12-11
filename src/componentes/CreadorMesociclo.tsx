@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowDown, ArrowUp, Check, Copy, Plus, RefreshCw, Search, Sparkles, Trash2, X, Zap } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, Check, Copy, History, Plus, RefreshCw, Search, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { avisarCambio } from "@/lib/avisos";
 import { copiarRutina } from "@/lib/copiarPlan";
@@ -30,27 +30,33 @@ import {
 } from "@/lib/creadorMeso";
 import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 import type { Ejercicio, RutinaUI } from "@/lib/tipos";
-import { semanasDelMeso } from "@/lib/semanasMeso";
+import { SEMANAS_MESO, semanasDelMeso } from "@/lib/semanasMeso";
+import { borrarBorrador, guardarCuenta, guardarLocal, leerCuenta, leerLocal, masReciente, type BorradorMeso, type OrigenMeso } from "@/lib/borradorMeso";
+import { compararMeso, saltadas, textoResultado, type ComparaMeso, type SesionComparar } from "@/lib/comparaMeso";
 
 /**
  * Crear un mesociclo como en la plantilla MESOCICLO de su Excel, en
  * cuatro pasos: cabecera y de dónde se parte → la hoja (días, ejercicios
  * y series, con escritura rápida) → semanas (copias de la 1, con
  * descarga) → revisar y enviar (comprobaciones y mensaje de WhatsApp).
- * El borrador se guarda en el dispositivo hasta que se crea.
+ * El borrador se guarda en su cuenta (y en este navegador de respaldo)
+ * hasta que se crea: se puede empezar en el ordenador y seguir en el móvil.
+ * Con un meso anterior, en el ordenador se ve al lado (como el Excel viejo
+ * en otra pestaña) y cada ejercicio lleva su línea «Antes».
  */
 
-type Origen = "anterior" | "plantilla" | "blanco";
+type Origen = OrigenMeso;
 type Paso = 0 | 1 | 2 | 3;
 
 const sinTildes = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 
-interface Borrador {
-  cab: CabeceraMeso;
-  dias: DiaMeso[];
-  origen: Origen;
-  guardado: string;
-}
+/** "3× 8-10@1, 6-8@P" → "3× 8–10 RIR 1, 6–8 P" */
+const pautaCorta = (series: DiaMeso["ejercicios"][number]["series"]) =>
+  textoSeries(series)
+    .replace(/@-/g, "")
+    .replace(/@(\d[\d-]*)/g, " RIR $1")
+    .replace(/@/g, " ")
+    .replace(/(\d)-(\d)/g, "$1–$2");
 
 export default function CreadorMesociclo({
   clienteId,
@@ -63,6 +69,7 @@ export default function CreadorMesociclo({
   objetivoInicial,
   onConIA,
   onCerrar,
+  sesionesViejo,
 }: {
   clienteId: string;
   nombreCliente: string;
@@ -77,9 +84,10 @@ export default function CreadorMesociclo({
   objetivoInicial?: string;
   onConIA: () => void;
   onCerrar: () => void;
+  /** Lo que hizo en el meso viejo, si ya se tiene (si no, se carga) */
+  sesionesViejo?: SesionComparar[];
 }) {
   const router = useRouter();
-  const clave = `meso-borrador:${clienteId}`;
   const total = rutina ? semanasDelMeso(rutina.dias.map((d) => d.semana)) : 0;
   const notasAntes = leerNotas(rutina?.notas);
   const sesionesAntes = rutina ? new Set(rutina.dias.filter((d) => !d.opcional).map((d) => d.orden)).size : 4;
@@ -90,7 +98,7 @@ export default function CreadorMesociclo({
     orden: "Secuencial",
     sesiones: sesionesAntes || 4,
     descansos: Math.max(0, 7 - (sesionesAntes || 4)),
-    semanas: total >= 4 ? total : 5,
+    semanas: total >= 4 ? total : SEMANAS_MESO,
     objetivo: "",
     macro: notasAntes.macro,
     comentarios: notasAntes.comentarios,
@@ -98,15 +106,9 @@ export default function CreadorMesociclo({
     descarga: false,
   };
 
-  /* Si hay un borrador en este dispositivo, se sigue por donde iba */
-  const [borrador] = useState<Borrador | null>(() => {
-    try {
-      const b = JSON.parse(localStorage.getItem(clave) ?? "null") as Borrador | null;
-      return b && b.dias?.length ? b : null;
-    } catch {
-      return null;
-    }
-  });
+  /* Si hay un borrador, se sigue por donde iba: primero el de este
+   * navegador y, en cuanto llega, el de la cuenta si es más reciente */
+  const [borrador] = useState<BorradorMeso | null>(() => leerLocal(clienteId));
   const [paso, setPaso] = useState<Paso>(borrador ? 1 : 0);
   const [cab, setCab] = useState<CabeceraMeso>(borrador?.cab ?? cabInicial);
   const [objTocado, setObjTocado] = useState(!!borrador);
@@ -127,17 +129,74 @@ export default function CreadorMesociclo({
   const [copiado, setCopiado] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
+  /* Dónde ha quedado guardado: null mientras no hay nada que guardar */
+  const [guardadoEn, setGuardadoEn] = useState<"cuenta" | "dispositivo" | null>(borrador ? "dispositivo" : null);
+  const cuentaLeida = useRef(false);
+  const tocadoAlAbrir = useRef(false);
+  const ultimoGuardado = useRef<string>(borrador ? JSON.stringify({ cab: borrador.cab, dias: borrador.dias, origen: borrador.origen }) : "");
+  /* El meso anterior al lado: qué hizo con cada ejercicio */
+  const [compara, setCompara] = useState<ComparaMeso | null>(null);
+  const [verViejo, setVerViejo] = useState(false);
+  const [diaViejoManual, setDiaViejoManual] = useState<{ para: number; idx: number } | null>(null);
   /* La propuesta de objetivo de la app llega después; vale mientras él no lo toque */
   const cabEf = useMemo<CabeceraMeso>(() => (objTocado ? cab : { ...cab, objetivo: objetivoInicial ?? "" }), [cab, objTocado, objetivoInicial]);
 
   const porId = useMemo(() => new Map(biblioteca.map((e) => [e.id, e])), [biblioteca]);
 
-  /* Borrador guardado en este dispositivo */
+  /* El borrador de la cuenta: si es más reciente que el de aquí (y aún no
+   * se ha tocado nada), se sigue desde él */
+  useEffect(() => {
+    let vivo = true;
+    void leerCuenta(crearClienteNavegador(), clienteId).then((cuenta) => {
+      if (!vivo) return;
+      cuentaLeida.current = true;
+      if (cuenta && masReciente(borrador, cuenta) === cuenta && cuenta !== borrador && !tocadoAlAbrir.current) {
+        ultimoGuardado.current = JSON.stringify({ cab: cuenta.cab, dias: cuenta.dias, origen: cuenta.origen });
+        setCab(cuenta.cab);
+        setObjTocado(true);
+        setOrigen(cuenta.origen);
+        setDias(cuenta.dias);
+        setDiaOn(0);
+        setPaso(1);
+        setRecuperado(cuenta.guardado);
+        setGuardadoEn("cuenta");
+      } else if (cuenta) setGuardadoEn("cuenta");
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [clienteId, borrador]);
+
+  /* Cada cambio se guarda: al momento en este navegador y, al segundo, en la cuenta */
   useEffect(() => {
     if (dias.length === 0) return;
-    const b: Borrador = { cab: cabEf, dias, origen, guardado: new Date().toISOString() };
-    localStorage.setItem(clave, JSON.stringify(b));
-  }, [cabEf, dias, origen, clave]);
+    const contenido = JSON.stringify({ cab: cabEf, dias, origen });
+    if (contenido === ultimoGuardado.current) return;
+    tocadoAlAbrir.current = true;
+    ultimoGuardado.current = contenido;
+    const b: BorradorMeso = { cab: cabEf, dias, origen, guardado: new Date().toISOString() };
+    guardarLocal(clienteId, b);
+    setGuardadoEn((g) => g ?? "dispositivo");
+    const t = setTimeout(() => {
+      void guardarCuenta(crearClienteNavegador(), clienteId, b).then((ok) => setGuardadoEn(ok ? "cuenta" : "dispositivo"));
+    }, 900);
+    return () => clearTimeout(t);
+  }, [cabEf, dias, origen, clienteId]);
+
+  /* Lo que hizo en el meso anterior, para compararlo */
+  useEffect(() => {
+    if (!rutina || rutina.dias.length === 0) return;
+    if (sesionesViejo) {
+      setCompara(compararMeso(rutina, sesionesViejo));
+      return;
+    }
+    void crearClienteNavegador()
+      .from("sesiones")
+      .select("id, fecha_inicio, dia_id, series_realizadas ( ejercicio_id, kg, reps, completada, tipo )")
+      .in("dia_id", rutina.dias.map((d) => d.id))
+      .order("fecha_inicio")
+      .then(({ data }) => setCompara(compararMeso(rutina, (data ?? []) as unknown as SesionComparar[])));
+  }, [rutina, sesionesViejo]);
 
   /* Qué ejercicios ha hecho ya en mesos anteriores (ejercicio → meso) */
   useEffect(() => {
@@ -168,6 +227,39 @@ export default function CreadorMesociclo({
   const vol = useMemo(() => volumen(dias), [dias]);
   const volAntes = useMemo(() => (rutina ? volumen(desdeRutina(rutina)) : new Map<string, number>()), [rutina]);
   const idsAnterior = useMemo(() => new Set(rutina?.dias.flatMap((d) => d.ejercicios.map((e) => e.ejercicio_id)) ?? []), [rutina]);
+  /* El meso anterior tal como lo pautaste (su primera semana) */
+  const viejo = useMemo(() => (rutina ? desdeRutina(rutina) : []), [rutina]);
+  const diaViejoIdx = viejo.length ? (diaViejoManual?.para === diaOn ? diaViejoManual.idx : Math.min(diaOn, viejo.length - 1)) : 0;
+  const conViejo = !!rutina && viejo.length > 0 && paso === 1;
+
+  /* La línea «Antes» de un ejercicio de la hoja nueva */
+  function lineaAntes(e: EjMeso): { texto: string; ojo: boolean } | null {
+    if (!rutina) return null;
+    const ref = e.antes?.id ?? e.ejercicio_id;
+    const delDia = viejo[diaOn]?.ejercicios.find((x) => x.ejercicio_id === ref);
+    const v = delDia ?? viejo.flatMap((d) => d.ejercicios).find((x) => x.ejercicio_id === ref);
+    if (!v) return historial.has(e.ejercicio_id) ? null : { texto: "Nuevo: no lo ha hecho en ningún meso", ojo: false };
+    const r = compara?.porEjercicio.get(ref);
+    const salt = saltadas(r);
+    const pauta = pautaCorta(v.series);
+    const partes = [
+      e.antes ? `Sustituye a ${e.antes.nombre}: ${pauta}` : pautaCorta(e.series) === pauta ? "Antes: igual" : `Antes: ${pauta}`,
+      textoResultado(r),
+      salt >= 2 && r ? `lo saltó ${salt} de ${r.pautadas} semanas` : "",
+    ].filter(Boolean);
+    return { texto: partes.join(" · "), ojo: salt >= 2 || !!r?.estancadoDesde };
+  }
+
+  /* Pasar del meso viejo a la hoja nueva */
+  function copiarDiaViejo() {
+    const v = viejo[diaViejoIdx];
+    if (!v || !dia) return;
+    if (dia.ejercicios.length > 0 && !confirm(`¿Cambiar los ejercicios de «${dia.nombre}» por los de «${v.nombre}» del meso viejo?`)) return;
+    setDia((d) => ({ ...d, ejercicios: v.ejercicios.map((e) => ({ ...e, uid: uid(), series: e.series.map((x) => ({ ...x })), antes: null })) }));
+  }
+  function copiarEjViejo(e: EjMeso) {
+    setDia((d) => ({ ...d, ejercicios: [...d.ejercicios, { ...e, uid: uid(), series: e.series.map((x) => ({ ...x })), antes: null }] }));
+  }
   const cambiar = (c: Partial<CabeceraMeso>) => setCab((x) => ({ ...x, ...c }));
 
 
@@ -337,7 +429,7 @@ export default function CreadorMesociclo({
     if (preparadoId) await supabase.from("rutinas").delete().eq("id", preparadoId);
     if (comoPlantilla)
       await copiarRutina(supabase, nuevaId, { nombre: `${cab.nombre.trim()} · ${nombreCliente.split(" ")[0]}`, cliente_id: null, es_plantilla: true, activa: false }, { semanaInicial: 1 });
-    localStorage.removeItem(clave);
+    await borrarBorrador(supabase, clienteId);
     setCargando(false);
     onCerrar();
     router.refresh();
@@ -345,7 +437,9 @@ export default function CreadorMesociclo({
 
   function descartarBorrador() {
     if (!confirm("¿Tirar la hoja empezada y volver a empezar?")) return;
-    localStorage.removeItem(clave);
+    void borrarBorrador(crearClienteNavegador(), clienteId);
+    ultimoGuardado.current = "";
+    setGuardadoEn(null);
     setDias([]);
     setCab(cabInicial);
     setObjTocado(false);
@@ -359,7 +453,7 @@ export default function CreadorMesociclo({
 
   return (
     <div className="fixed inset-0 z-50 bg-fondo overflow-y-auto overflow-x-hidden anim-fondo-aparece">
-      <div className="max-w-[640px] mx-auto px-4 pb-28" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
+      <div className={`${conViejo ? "max-w-[640px] lg:max-w-[1140px]" : "max-w-[640px]"} mx-auto px-4 pb-28`} style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
         {/* Cabecera fija con los pasos */}
         <div className="sticky top-0 z-30 bg-fondo pt-1 pb-2 -mx-4 px-4">
           <div className="flex items-center gap-2 mb-2">
@@ -495,9 +589,31 @@ export default function CreadorMesociclo({
           </>
         )}
 
-        {/* ── 2 · LA HOJA ── */}
+        {/* ── 2 · LA HOJA ── (en el ordenador, con el meso viejo a la izquierda) */}
         {paso === 1 && dia && (
-          <>
+          <div className={conViejo ? "lg:grid lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)] lg:gap-6 lg:items-start" : ""}>
+            {conViejo && rutina && (
+              <aside className="hidden lg:block sticky top-[104px] max-h-[calc(100dvh-120px)] overflow-y-auto pr-1">
+                <PanelViejo
+                  rutina={rutina}
+                  viejo={viejo}
+                  idx={diaViejoIdx}
+                  onIdx={(i) => setDiaViejoManual({ para: diaOn, idx: i })}
+                  compara={compara}
+                  diaNuevo={dia.nombre}
+                  onCopiarDia={copiarDiaViejo}
+                  onCopiarEj={copiarEjViejo}
+                />
+              </aside>
+            )}
+            <div className="min-w-0">
+            {conViejo && (
+              <div className="lg:hidden mb-2">
+                <button className="chip w-full !flex items-center justify-center gap-1.5" onClick={() => setVerViejo(true)}>
+                  <History size={14} /> Ver «{rutina?.nombre}» (el viejo)
+                </button>
+              </div>
+            )}
             <div className="flex gap-1.5 overflow-x-auto scroll-sin-barra pb-1 mb-2 -mx-4 px-4">
               {dias.map((d, i) => (
                 <button
@@ -572,6 +688,12 @@ export default function CreadorMesociclo({
                         </button>
                       )}
                     </div>
+                    {(() => {
+                      const a = lineaAntes(e);
+                      return a ? (
+                        <div className={`text-[11.5px] leading-snug mt-1 rounded-[8px] px-2 py-1 break-words ${a.ojo ? "bg-aviso/10 text-aviso" : "bg-campo text-atenuado"}`}>{a.texto}</div>
+                      ) : null;
+                    })()}
                   </div>
                   <button className="mini !px-2 shrink-0" title="Escritura rápida" onClick={() => setRapido(rapido?.uid === e.uid ? null : { uid: e.uid, texto: textoSeries(e.series), error: false })}>
                     <Zap size={14} className="text-acento" />
@@ -675,14 +797,17 @@ export default function CreadorMesociclo({
             </section>
 
             <div className="fixed bottom-0 inset-x-0 z-30 bg-gradient-to-t from-fondo via-fondo to-transparent pt-6 px-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}>
-              <div className="max-w-[640px] mx-auto">
+              <div className={conViejo ? "max-w-[640px] mx-auto lg:max-w-[1140px] lg:pl-[484px]" : "max-w-[640px] mx-auto"}>
                 <button className="cta !mb-1" onClick={() => setPaso(2)}>
                   Semanas →
                 </button>
-                <div className="text-[11.5px] text-verde text-center">✓ Borrador guardado en este dispositivo · {nombreCliente.split(" ")[0]} aún no lo ve</div>
+                <div className="text-[11.5px] text-verde text-center">
+                  ✓ Borrador guardado {guardadoEn === "cuenta" ? "en tu cuenta (lo sigues desde el móvil o el ordenador)" : "en este dispositivo"} · {nombreCliente.split(" ")[0]} aún no lo ve
+                </div>
               </div>
             </div>
-          </>
+            </div>
+          </div>
         )}
 
         {/* ── 3 · SEMANAS ── */}
@@ -840,6 +965,25 @@ export default function CreadorMesociclo({
         )}
       </div>
 
+      {/* El meso viejo en el móvil: encima, sin salir de la hoja */}
+      {verViejo && rutina && dia && (
+        <Hoja onCerrar={() => setVerViejo(false)}>
+          <PanelViejo
+            rutina={rutina}
+            viejo={viejo}
+            idx={diaViejoIdx}
+            onIdx={(i) => setDiaViejoManual({ para: diaOn, idx: i })}
+            compara={compara}
+            diaNuevo={dia.nombre}
+            onCopiarDia={() => {
+              copiarDiaViejo();
+              setVerViejo(false);
+            }}
+            onCopiarEj={copiarEjViejo}
+          />
+        </Hoja>
+      )}
+
       {/* Editar una serie */}
       {serie && serieAbierta && s && (
         <Hoja onCerrar={() => setSerie(null)}>
@@ -890,6 +1034,80 @@ export default function CreadorMesociclo({
         </Hoja>
       )}
     </div>
+  );
+}
+
+/** El meso viejo, solo para ver: lo que pautaste y lo que hizo, día a día */
+function PanelViejo({
+  rutina,
+  viejo,
+  idx,
+  onIdx,
+  compara,
+  diaNuevo,
+  onCopiarDia,
+  onCopiarEj,
+}: {
+  rutina: RutinaUI;
+  viejo: DiaMeso[];
+  idx: number;
+  onIdx: (i: number) => void;
+  compara: ComparaMeso | null;
+  diaNuevo: string;
+  onCopiarDia: () => void;
+  onCopiarEj: (e: EjMeso) => void;
+}) {
+  const d = viejo[idx];
+  return (
+    <section className="rounded-[16px] border border-borde bg-campo/60 p-3">
+      <div className="flex items-center gap-2">
+        <History size={16} className="text-atenuado shrink-0" />
+        <span className="flex-1 min-w-0 font-semibold text-[14px] break-words">{rutina.nombre} · el viejo</span>
+        <span className="text-[10.5px] text-atenuado border border-borde-2 rounded-full px-2 py-px shrink-0">solo ver</span>
+      </div>
+      <div className="text-[11.5px] text-atenuado mt-0.5 mb-2">
+        {compara
+          ? compara.ultimaSemana
+            ? `Hasta la S${compara.ultimaSemana}: ${compara.entrenos} de ${compara.entrenosPautados} entrenos · pauta de la S1`
+            : "Aún no ha entrenado este meso · pauta de la S1"
+          : "Cargando lo que hizo…"}
+      </div>
+      <div className="flex gap-1.5 overflow-x-auto scroll-sin-barra pb-1 mb-2">
+        {viejo.map((x, i) => (
+          <button
+            key={x.uid}
+            className={`shrink-0 rounded-[10px] border px-2.5 py-1 text-[12px] whitespace-nowrap ${i === idx ? "border-acento bg-acento/10 text-acento font-semibold" : "border-borde-2 bg-panel text-atenuado"}`}
+            onClick={() => onIdx(i)}
+          >
+            {x.nombre}
+          </button>
+        ))}
+      </div>
+      {d?.ejercicios.map((e) => {
+        const r = compara?.porEjercicio.get(e.ejercicio_id);
+        const salt = saltadas(r);
+        const res = textoResultado(r);
+        return (
+          <div key={e.uid} className="flex gap-2 items-start border-t border-borde py-2">
+            <div className="flex-1 min-w-0">
+              <div className="text-[13px] font-semibold leading-snug break-words">{e.nombre}</div>
+              <div className="text-[11.5px] text-atenuado">{pautaCorta(e.series)}</div>
+              {res && <div className={`text-[11.5px] ${r?.estancadoDesde ? "text-aviso" : r?.pct && r.pct > 0 ? "text-verde" : "text-atenuado"}`}>{res}</div>}
+              {salt >= 2 && r && <div className="text-[11.5px] text-aviso">Lo saltó {salt} de {r.pautadas} semanas</div>}
+              {r && r.pautadas > 0 && r.hechas === 0 && salt < 2 && <div className="text-[11.5px] text-aviso">No lo ha hecho</div>}
+            </div>
+            <button className="mini !px-2 shrink-0" title={`Añadir a «${diaNuevo}»`} aria-label={`Añadir ${e.nombre} a ${diaNuevo}`} onClick={() => onCopiarEj(e)}>
+              <Plus size={13} />
+            </button>
+          </div>
+        );
+      })}
+      {d && (
+        <button className="chip w-full !flex items-center justify-center gap-1.5 mt-1" onClick={onCopiarDia}>
+          <Copy size={13} /> Copiar «{d.nombre}» a «{diaNuevo}»
+        </button>
+      )}
+    </section>
   );
 }
 
