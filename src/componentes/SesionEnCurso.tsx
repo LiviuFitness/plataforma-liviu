@@ -137,6 +137,8 @@ interface AutosaveSesion {
   gimnasioId?: string | null;
   /** Para la tarjeta «Entreno a medias» de Inicio */
   nombreDia?: string;
+  /** Solo en presenciales: el aviso «Presencial en curso» del panel */
+  nombreCliente?: string;
   guardadoEn?: number;
 }
 
@@ -725,10 +727,11 @@ export default function SesionEnCurso({
         expres,
         gimnasioId,
         nombreDia,
+        nombreCliente: nombreCliente || undefined,
         guardadoEn: Date.now(),
       })
     );
-  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId, nombreDia]);
+  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId, nombreDia, nombreCliente]);
 
   /* Reloj: tiempo de sesión y cuenta atrás del descanso */
   useEffect(() => {
@@ -2223,7 +2226,9 @@ export default function SesionEnCurso({
               [
                 {
                   titulo: "Seguir luego",
-                  texto: "Se queda guardado tal cual y lo retomas desde Inicio cuando quieras.",
+                  texto: nombreCliente
+                    ? "Se queda guardado tal cual: vas a donde necesites del panel y vuelves con el aviso «Presencial en curso» de arriba."
+                    : "Se queda guardado tal cual y lo retomas desde Inicio cuando quieras.",
                   clase: "border-acento bg-acento/10 text-acento",
                   accion: () => router.push(volverA),
                 },

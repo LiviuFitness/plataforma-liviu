@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowDown, ArrowUp, Check, Copy, History, Plus, RefreshCw, Search, Sparkles, Trash2, X, Zap } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, Check, Copy, History, Plus, RefreshCw, Search, Sparkles, Trash2, Undo2, X, Zap } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { avisarCambio } from "@/lib/avisos";
 import { copiarRutina } from "@/lib/copiarPlan";
@@ -134,8 +134,14 @@ export default function CreadorMesociclo({
   const cuentaLeida = useRef(false);
   const tocadoAlAbrir = useRef(false);
   const ultimoGuardado = useRef<string>(borrador ? JSON.stringify({ cab: borrador.cab, dias: borrador.dias, origen: borrador.origen }) : "");
+  /* Deshacer: las últimas versiones de la hoja (cualquier cambio) */
+  const historia = useRef<DiaMeso[][]>([]);
+  const diasPrevios = useRef<DiaMeso[]>(dias);
+  const deshaciendo = useRef(false);
+  const [puedeDeshacer, setPuedeDeshacer] = useState(0);
+  const [aviso, setAviso] = useState<string | null>(null);
   /* El meso anterior al lado: qué hizo con cada ejercicio */
-  const [compara, setCompara] = useState<ComparaMeso | null>(null);
+  const [comparaCargada, setCompara] = useState<ComparaMeso | null>(null);
   const [verViejo, setVerViejo] = useState(false);
   const [diaViejoManual, setDiaViejoManual] = useState<{ para: number; idx: number } | null>(null);
   /* La propuesta de objetivo de la app llega después; vale mientras él no lo toque */
@@ -183,13 +189,33 @@ export default function CreadorMesociclo({
     return () => clearTimeout(t);
   }, [cabEf, dias, origen, clienteId]);
 
+  /* Cada cambio de la hoja guarda la versión anterior para poder deshacerlo */
+  useEffect(() => {
+    const antes = diasPrevios.current;
+    diasPrevios.current = dias;
+    if (deshaciendo.current) {
+      deshaciendo.current = false;
+      return;
+    }
+    if (antes === dias || antes.length === 0) return;
+    historia.current = [...historia.current.slice(-39), antes];
+    setPuedeDeshacer(historia.current.length);
+  }, [dias]);
+
+  function deshacer() {
+    const ultima = historia.current.pop();
+    setPuedeDeshacer(historia.current.length);
+    setAviso(null);
+    if (!ultima) return;
+    deshaciendo.current = true;
+    setDias(ultima);
+    setDiaOn((i) => Math.min(i, Math.max(0, ultima.length - 1)));
+  }
+
   /* Lo que hizo en el meso anterior, para compararlo */
   useEffect(() => {
     if (!rutina || rutina.dias.length === 0) return;
-    if (sesionesViejo) {
-      setCompara(compararMeso(rutina, sesionesViejo));
-      return;
-    }
+    if (sesionesViejo) return;
     void crearClienteNavegador()
       .from("sesiones")
       .select("id, fecha_inicio, dia_id, series_realizadas ( ejercicio_id, kg, reps, completada, tipo )")
@@ -197,6 +223,10 @@ export default function CreadorMesociclo({
       .order("fecha_inicio")
       .then(({ data }) => setCompara(compararMeso(rutina, (data ?? []) as unknown as SesionComparar[])));
   }, [rutina, sesionesViejo]);
+  const compara = useMemo(
+    () => (sesionesViejo && rutina ? compararMeso(rutina, sesionesViejo) : comparaCargada),
+    [sesionesViejo, rutina, comparaCargada]
+  );
 
   /* Qué ejercicios ha hecho ya en mesos anteriores (ejercicio → meso) */
   useEffect(() => {
@@ -315,7 +345,7 @@ export default function CreadorMesociclo({
         }),
       }))
     );
-    setTimeout(() => alert(n ? `${n} ejercicios cambiados por uno nuevo del mismo músculo. Revísalos y deshaz los que no quieras.` : "No he encontrado alternativas parecidas."), 0);
+    setAviso(n ? `${n} ejercicios cambiados por uno nuevo del mismo músculo.` : "No he encontrado alternativas parecidas.");
   }
 
   function elegirEjercicio(ej: Ejercicio) {
@@ -461,6 +491,11 @@ export default function CreadorMesociclo({
               <div className="font-bold text-[17px] leading-tight break-words">{cab.nombre || "Nuevo mesociclo"}</div>
               <div className="text-atenuado text-[12px] break-words">{nombreCliente}</div>
             </div>
+            {paso === 1 && puedeDeshacer > 0 && (
+              <button className="chip shrink-0 !flex items-center gap-1.5" onClick={deshacer} title="Deshacer el último cambio">
+                <Undo2 size={15} /> Deshacer
+              </button>
+            )}
             <button className="ghost !px-2 shrink-0" onClick={onCerrar} aria-label="Cerrar">
               <X size={20} />
             </button>
@@ -665,6 +700,19 @@ export default function CreadorMesociclo({
                 <RefreshCw size={14} /> Proponer ejercicios nuevos para todos los días
               </button>
             )}
+            {aviso && (
+              <div className="flex items-center gap-2 rounded-[12px] border border-acento/40 bg-acento/10 px-3 py-2 mb-2.5 text-[13px]">
+                <span className="flex-1 min-w-0">{aviso}</span>
+                {puedeDeshacer > 0 && /cambiados/.test(aviso) && (
+                  <button className="mini !text-acento shrink-0 !flex items-center gap-1" onClick={deshacer}>
+                    <Undo2 size={13} /> Deshacer
+                  </button>
+                )}
+                <button className="ghost !px-1 shrink-0" onClick={() => setAviso(null)} aria-label="Cerrar aviso">
+                  <X size={14} />
+                </button>
+              </div>
+            )}
 
             {dia.ejercicios.map((e, i) => (
               <div key={e.uid} className="bg-panel border border-borde rounded-[14px] px-3 py-2.5 mb-2">
@@ -676,7 +724,7 @@ export default function CreadorMesociclo({
                       <span>{e.grupo}</span>
                       {porId.get(e.ejercicio_id)?.video_url || e.video ? <span className="text-verde">▶ vídeo</span> : <span className="text-aviso">sin vídeo</span>}
                       {historial.has(e.ejercicio_id) && <span className="text-aviso">ya en {historial.get(e.ejercicio_id)}</span>}
-                      {e.antes && (
+                      {e.antes && !lineaAntes(e) && (
                         <button
                           className="text-acento underline-offset-2 hover:underline"
                           onClick={() => {
@@ -691,7 +739,20 @@ export default function CreadorMesociclo({
                     {(() => {
                       const a = lineaAntes(e);
                       return a ? (
-                        <div className={`text-[11.5px] leading-snug mt-1 rounded-[8px] px-2 py-1 break-words ${a.ojo ? "bg-aviso/10 text-aviso" : "bg-campo text-atenuado"}`}>{a.texto}</div>
+                        <div className={`text-[11.5px] leading-snug mt-1 rounded-[8px] px-2 py-1 break-words ${a.ojo ? "bg-aviso/10 text-aviso" : "bg-campo text-atenuado"}`}>
+                          {a.texto}
+                          {e.antes && (
+                            <button
+                              className="text-acento font-semibold ml-1.5"
+                              onClick={() => {
+                                const p = porId.get(e.antes!.id);
+                                setEj(e.uid, (x) => ({ ...x, ejercicio_id: e.antes!.id, nombre: e.antes!.nombre, grupo: p?.grupo_muscular ?? x.grupo, video: p?.video_url ?? null, antes: null }));
+                              }}
+                            >
+                              · volver al de antes
+                            </button>
+                          )}
+                        </div>
                       ) : null;
                     })()}
                   </div>
