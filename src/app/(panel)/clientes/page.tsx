@@ -6,10 +6,13 @@ import type { Perfil } from "@/lib/tipos";
 import { estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
 import { estadosAcceso } from "@/lib/accesoServidor";
 import { ritmoPorDefecto } from "@/lib/revision";
+import { clientesSinLeer } from "@/lib/chatSinLeer";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 export const dynamic = "force-dynamic";
 
-/** Pantalla "Clientes": listado con buscador y filtros. */
+/** Pantalla "Clientes": una carpeta por cliente, con las carpetas
+ * especiales «Pausados y bajas» y «Sin acceso a la app» arriba. */
 export default async function PaginaClientes() {
   const supabase = await crearClienteServidor();
 
@@ -39,7 +42,7 @@ export default async function PaginaClientes() {
       .limit(300),
     supabase
       .from("mensajes")
-      .select("cliente_id, remitente")
+      .select("id, cliente_id, remitente")
       .order("creado_en", { ascending: false })
       .limit(500),
     /* Quién tiene ya plan: con el traspaso de clientes, "a quién le
@@ -51,7 +54,7 @@ export default async function PaginaClientes() {
       .not("cliente_id", "is", null),
     supabase
       .from("dietas")
-      .select("cliente_id")
+      .select("cliente_id, numero")
       .eq("activa", true)
       .eq("tipo", "entreno")
       .not("cliente_id", "is", null),
@@ -103,13 +106,10 @@ export default async function PaginaClientes() {
     }
   }
 
-  // Chat pendiente de responder: el último mensaje del hilo lo mandó el cliente
-  const chatSinLeer = new Map<string, boolean>();
-  for (const m of mensajes ?? []) {
-    if (!chatSinLeer.has(m.cliente_id)) {
-      chatSinLeer.set(m.cliente_id, m.remitente === "cliente");
-    }
-  }
+  /* «Te escribe»: te ha escrito y aún no has abierto su chat (lo
+   * mismo que cuenta «Te esperan» en Hoy y el número de la barra) */
+  const sinLeer = await clientesSinLeer(supabase, (mensajes ?? []) as { id: string; cliente_id: string; remitente: string }[]);
+  const chatSinLeer = new Map<string, boolean>([...sinLeer].map((id) => [id, true]));
 
   /* Para el mensaje a varios: quién no ha entrenado desde el lunes */
   const diasDesdeLunes = (new Date(ahora).getDay() + 6) % 7;
@@ -133,7 +133,7 @@ export default async function PaginaClientes() {
   /* Mesociclo de cada cliente: semana en curso y semanas que tiene */
   const mesociclo: Record<string, { semana: number; total: number }> = {};
   for (const r of rutinasActivas ?? []) {
-    const total = Math.max(1, ...((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
+    const total = semanasDelMeso(((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana));
     mesociclo[r.cliente_id as string] = { semana: Math.min(r.semana_actual as number, total), total };
   }
   /* Nº de mesociclos: el del nombre del actual («Mesociclo 7») o, si se
@@ -212,6 +212,10 @@ export default async function PaginaClientes() {
       renovacion={renovacion}
       sinAcceso={sinAcceso}
       conDieta={[...new Set((dietasActivas ?? []).map((d) => d.cliente_id as string))]}
+      /* Dieta_16: el número de su dieta activa, como en tus carpetas */
+      dietaNum={Object.fromEntries(
+        (dietasActivas ?? []).filter((d) => d.numero != null).map((d) => [d.cliente_id as string, d.numero as number])
+      )}
       etiquetas={(etiquetasBruto ?? []).reduce<Record<string, { texto: string; color: string }[]>>((m, e) => {
         (m[e.cliente_id as string] ??= []).push({ texto: e.texto as string, color: e.color as string });
         return m;

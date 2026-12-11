@@ -145,7 +145,7 @@ export default function BandejaHoy({
             {t.pill && (
               <span
                 className={`ml-1.5 inline-block align-[1px] text-[11px] font-semibold rounded-[6px] px-1.5 ${
-                  t.pill.tono === "rojo" ? "bg-peligro/15 text-peligro" : "bg-aviso/15 text-aviso"
+                  t.pill.tono === "rojo" ? "bg-aviso/15 text-aviso" : "bg-campo text-texto-2"
                 }`}
               >
                 {t.pill.texto}

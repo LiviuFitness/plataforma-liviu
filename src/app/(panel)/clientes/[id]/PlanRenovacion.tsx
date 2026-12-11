@@ -74,7 +74,7 @@ export default function PlanRenovacion({ perfil, ahora }: { perfil: Perfil; ahor
             "…"
           ) : estado!.vencida ? (
             <>
-              <b className="text-peligro">Sin cobrar desde el {fechaLarga(r.fecha)}</b>
+              <b className="text-aviso">Sin cobrar desde el {fechaLarga(r.fecha)}</b>
               {` · hace ${-r.enDias} ${r.enDias === -1 ? "día" : "días"}`}
             </>
           ) : (

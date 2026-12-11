@@ -6,6 +6,8 @@ import {
   sugerenciaAjusteKcal,
 } from "@/lib/revision";
 import RondaRevision, { type FichaRonda } from "./RondaRevision";
+import RevisionSabado from "./RevisionSabado";
+import { cargarRevisionSabado } from "@/lib/revisionSabado";
 import { adherenciaDieta } from "@/lib/adherenciaDieta";
 
 import { SELECT_DIETA_COMPLETA, type ComidaEstructurada } from "@/lib/dietas";
@@ -13,17 +15,26 @@ import type { Dieta } from "@/lib/tipos";
 import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/lib/listosSubir";
 import { hoyMadrid } from "@/lib/revisionCliente";
 import { informe as calcularInforme, semanaDelInforme, type EntradaCliente } from "@/lib/informeSemanal";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 export const dynamic = "force-dynamic";
 
 const DIA = 86400000;
 
 /**
- * Revisiones: el tablero de la semana y, al abrir a alguien, todo lo que
- * hace falta para decidir su ajuste de dieta y de entreno.
+ * Revisiones. Por defecto, la revisión semanal del sábado por bloques
+ * (DIETA, CONTACTAR, ENTRENO, COBROS, BAJAS). Con ?vista=ronda, el tablero
+ * de la semana y, al abrir a alguien, todo lo que hace falta para decidir
+ * su ajuste de dieta y de entreno.
  */
-export default async function PaginaRevision() {
+export default async function PaginaRevision({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const supabase = await crearClienteServidor();
-  const hoyISO = hoyMadrid(new Date().getTime());
+  const ahora = new Date().getTime();
+  const hoyISO = hoyMadrid(ahora);
+  /* Por defecto, la revisión del sábado por bloques; la ronda cliente a
+   * cliente (con el informe) sigue en ?vista=ronda */
+  if ((await searchParams).vista !== "ronda") {
+    return <RevisionSabado datos={await cargarRevisionSabado(supabase, hoyISO, ahora)} />;
+  }
   const lunes = lunesDe(hoyISO);
   const lunesPasado = new Date(new Date(lunes + "T00:00:00").getTime() - 7 * DIA)
     .toISOString()
@@ -199,7 +210,7 @@ export default async function PaginaRevision() {
       entrenos: (sesionesSeries ?? []).filter((s) => s.cliente_id === c.id).map((s) => enMadrid(s.fecha_inicio as string)),
       objetivoEntrenos: objetivo,
       semanaRutina: rutina ? Number(rutina.semana_actual) : null,
-      totalSemanas: Math.max(1, ...((rutina?.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana)),
+      totalSemanas: semanasDelMeso(((rutina?.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana)),
       respuestas: respuestasClave,
       textos,
       series: (sesionesSeries ?? [])
@@ -231,7 +242,7 @@ export default async function PaginaRevision() {
       cadaSemanas: (c.revision_cada_semanas as number | null) ?? 4,
       listos: listos.filter((l) => l.clienteId === c.id),
       semanaRutina: rutina ? Number(rutina.semana_actual) : null,
-      totalSemanas: Math.max(1, ...diasRutina.map((d) => d.semana)),
+      totalSemanas: semanasDelMeso(diasRutina.map((d) => d.semana)),
       hecha: hecha ? { delta: Number(hecha.delta_kcal), subidas: Number(hecha.subidas), nota: (hecha.nota as string | null) ?? null } : null,
       ritmo,
       entrenos: diasPasada,

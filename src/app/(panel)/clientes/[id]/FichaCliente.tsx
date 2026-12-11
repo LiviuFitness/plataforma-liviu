@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ChevronRight, Eye, FileText, MessageCircle, Send } from "lucide-react";
@@ -115,6 +115,7 @@ export default function FichaCliente({
   etiquetas = [],
   etiquetasUsadas = [],
   mensajeGuardado,
+  carpetas,
   mesoPreparado = null,
   historialDietas = [],
   suplementos = [],
@@ -167,6 +168,8 @@ export default function FichaCliente({
   etiquetasUsadas?: string[];
   /** Mensaje guardado (WhatsApp): sus datos, las plantillas y la que le toca */
   mensajeGuardado: { datos: DatosMensaje; mensajes: MensajeGuardado[]; sugerido: string | null };
+  /** Sus subcarpetas (Entreno, Dietas, Peso y revisiones, Pagos), ya armadas en el servidor */
+  carpetas?: ReactNode;
 }) {
   const router = useRouter();
   const parametros = useSearchParams();
@@ -347,6 +350,8 @@ export default function FichaCliente({
             }}
           />
         )}
+
+        {carpetas}
 
         <TabResumen
           perfil={perfil}

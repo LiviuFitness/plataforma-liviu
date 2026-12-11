@@ -7,7 +7,9 @@ import { resolverProgresoEntreno } from "@/lib/progresoEntreno";
 import type { NotaCliente } from "@/componentes/NotasCliente";
 import { adherenciaDieta } from "@/lib/adherenciaDieta";
 import FichaCliente from "./FichaCliente";
-import { estadoRenovacion } from "@/lib/renovaciones";
+import { estadoRenovacion, fechaCorta } from "@/lib/renovaciones";
+import CarpetasCliente from "./CarpetasCliente";
+import { armarCarpetas } from "@/lib/carpetasCliente";
 import { fechaLarga, mensajeQueToca, type DatosMensaje } from "@/lib/mensajesGuardados";
 import { cargarMensajesGuardados } from "@/lib/mensajesGuardadosServidor";
 import type {
@@ -30,6 +32,7 @@ import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 
 import { clienteServicio } from "@/lib/push";
 import { esSinAcceso } from "@/lib/accesoClientes";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 export const dynamic = "force-dynamic";
 
 /** Ficha de cliente: carga todos los datos y los pasa al componente de pestañas. */
@@ -255,7 +258,7 @@ export default async function PaginaFichaCliente({
   ]);
 
   /* Mensaje guardado: lo que se sabe de él para rellenar la plantilla */
-  const [mensajesGuardados, { data: ultimaSesion }, { data: pagosCliente }] = await Promise.all([
+  const [mensajesGuardados, { data: ultimaSesion }, { data: pagosCliente }, { data: rutinasCliente }] = await Promise.all([
     cargarMensajesGuardados(supabase),
     supabase
       .from("sesiones")
@@ -264,7 +267,13 @@ export default async function PaginaFichaCliente({
       .order("fecha_inicio", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    supabase.from("pagos").select("fecha").eq("cliente_id", id),
+    supabase.from("pagos").select("fecha, importe").eq("cliente_id", id),
+    /* Todos sus mesociclos, para la carpeta Entreno */
+    supabase
+      .from("rutinas")
+      .select("id, nombre, activa, semana_actual, creada_en, empieza_tras, rutina_dias ( semana )")
+      .eq("cliente_id", id)
+      .eq("es_plantilla", false),
   ]);
   const semanasRutina = rutina
     ? aRutinaUI(rutina as unknown as FilaRutina).dias.map((d) => d.semana)
@@ -282,12 +291,41 @@ export default async function PaginaFichaCliente({
     diasDeAlta: perfil.fecha_alta ? Math.floor((ahora - new Date(perfil.fecha_alta).getTime()) / 86400000) : 0,
     meso: rutina ? ((rutina as { nombre?: string | null }).nombre ?? null) : null,
     semana: rutina ? Number((rutina as { semana_actual?: number }).semana_actual ?? 1) : null,
-    total: semanasRutina.length ? Math.max(...semanasRutina) : null,
+    total: semanasRutina.length ? semanasDelMeso(semanasRutina) : null,
     plan: (perfil.plan as string | null) ?? null,
     fechaRenovacion: renovacion ? fechaLarga(renovacion.pendiente.fecha) : null,
     renuevaEn: renovacion ? renovacion.pendiente.enDias : null,
   };
   const claveQueToca = mensajeQueToca(datosMensaje);
+
+  /* La carpeta del cliente, como en Drive: Entreno, Dietas, Peso y
+   * revisiones, Pagos */
+  const carpetas = armarCarpetas({
+    rutinas: (rutinasCliente ?? []).map((r) => ({
+      id: r.id as string,
+      nombre: (r.nombre as string | null) ?? null,
+      activa: !!r.activa,
+      semana_actual: (r.semana_actual as number | null) ?? null,
+      creada_en: r.creada_en as string,
+      empieza_tras: (r.empieza_tras as string | null) ?? null,
+      semanas: semanasDelMeso(((r.rutina_dias ?? []) as { semana: number }[]).map((x) => x.semana)),
+    })),
+    dietas: (historialDietas ?? []) as DietaHistorial[],
+    pesos: ((medidas ?? []) as Medida[])
+      .filter((m) => m.peso !== null)
+      .map((m) => ({ fecha: m.fecha as string, peso: Number(m.peso) })),
+    fotos: entradasFotos.map((e) => e.fecha),
+    revisionesKcal: (revisiones ?? []).length,
+    cuestionarios: new Set((respuestasCuestionario ?? []).map((r) => r.semana as string)).size,
+    pagos: (pagosCliente ?? []).map((p) => ({ fecha: p.fecha as string, importe: (p.importe as number | null) ?? null })),
+    plan: (perfil.plan as string | null) ?? null,
+    renovacion: renovacion
+      ? renovacion.vencida
+        ? `sin cobrar desde el ${fechaCorta(renovacion.pendiente)}`
+        : `renueva ${fechaCorta(renovacion.pendiente)}`
+      : null,
+    hoyISO: new Date(ahora).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" }),
+  });
   const mensajeSugerido = claveQueToca ? (mensajesGuardados.find((m) => m.clave === claveQueToca)?.id ?? null) : null;
 
   /* Acceso a la app: los que diste de alta tú pueden no tener aún su
@@ -302,6 +340,7 @@ export default async function PaginaFichaCliente({
 
   return (
     <FichaCliente
+      carpetas={<CarpetasCliente carpetas={carpetas} />}
       acceso={acceso}
       mensajeGuardado={{ datos: datosMensaje, mensajes: mensajesGuardados, sugerido: mensajeSugerido }}
       perfil={perfil as Perfil}

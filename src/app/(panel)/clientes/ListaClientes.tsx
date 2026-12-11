@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { KeyRound, Megaphone, MessageCircle, Search, UserPlus } from "lucide-react";
-import { BarraMesociclo } from "@/componentes/HojaMesociclo";
+import { ArrowLeft, ChevronRight, Folder, FolderKey, FolderX, Megaphone, MessageCircle, Search, Table2, UserPlus } from "lucide-react";
 import { estadoRevision } from "@/lib/revisionCliente";
 import { estadoCliente } from "@/lib/estadoCliente";
 import HojaMensajeVarios from "@/componentes/HojaMensajeVarios";
@@ -11,14 +10,13 @@ import HojaAnadirCliente from "./HojaAnadirCliente";
 import type { Perfil } from "@/lib/tipos";
 import { CLASE_ETIQUETA } from "./[id]/PausaEtiquetas";
 
-type Filtro = "todos" | "atencion" | "revision" | "renuevan" | "sin-rutina" | "sin-dieta" | "inactivos" | `etq:${string}`;
+type Filtro = "todos" | "atencion" | "revision" | "renuevan" | "sin-rutina" | "sin-dieta" | `etq:${string}`;
 
-const ANILLO = { riesgo: "var(--color-peligro)", atencion: "var(--color-aviso)", "al-dia": "var(--color-verde)" } as const;
-const ORDEN_NIVEL = { riesgo: 0, atencion: 1, "al-dia": 2 } as const;
-const COLUMNAS = "minmax(0,1fr) 38px 62px 62px";
 
-/** Listado de clientes con buscador y filtros. Las invitaciones tienen
- * su propia pantalla, en la segunda fila de navegación. */
+/** Clientes en carpetas, como tenías el Drive: una por cliente (A–Z, con
+ * MESO_07 · S10/12 · Dieta_16) y dos especiales arriba, «Pausados y
+ * bajas» (no avisan y se guarda todo) y «Sin acceso a la app». Sin
+ * rojo salvo «Te escribe». */
 export default function ListaClientes({
   clientes,
   adherencias,
@@ -28,11 +26,11 @@ export default function ListaClientes({
   chatSinLeer,
   conRutina,
   conDieta,
+  dietaNum = {},
   sinEntrenarSemana,
   hoy,
   mesociclo,
   mesos,
-  pesoSemana,
   renovacion,
   sinAcceso = 0,
   etiquetas = {},
@@ -48,6 +46,8 @@ export default function ListaClientes({
   /** Clientes con rutina activa / con dieta de entreno activa. */
   conRutina: string[];
   conDieta: string[];
+  /** Número de su dieta activa (Dieta_16) */
+  dietaNum?: Record<string, number>;
   /** No han entrenado desde el lunes (para el mensaje a varios) */
   sinEntrenarSemana: string[];
   /** "AAAA-MM-DD" de hoy en Madrid, calculado en el servidor */
@@ -71,6 +71,7 @@ export default function ListaClientes({
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [mensajeVarios, setMensajeVarios] = useState(false);
   const [anadiendo, setAnadiendo] = useState(false);
+  const [carpeta, setCarpeta] = useState<"pausados" | null>(null);
 
   /* Todo lo que pinta cada fila se calcula una vez, y los filtros
    * cuentan con lo mismo que se ve: si el chip dice "Sin dieta 3", al
@@ -111,7 +112,6 @@ export default function ListaClientes({
     { clave: "renuevan", etiqueta: "Renuevan pronto", n: filas.filter((f) => esRenuevan(f)).length },
     { clave: "sin-rutina", etiqueta: "Sin rutina", n: filas.filter((f) => f.sinRutina).length },
     { clave: "sin-dieta", etiqueta: "Sin dieta", n: filas.filter((f) => f.sinDieta).length },
-    { clave: "inactivos", etiqueta: "Inactivos", n: filas.filter((f) => !f.activo).length },
   ];
 
   const nInactivos = filas.filter((f) => !f.activo).length;
@@ -119,10 +119,12 @@ export default function ListaClientes({
   for (const f of filas) for (const e of etiquetas[f.c.id] ?? []) cuentaEtq.set(e.texto, (cuentaEtq.get(e.texto) ?? 0) + 1);
   const etiquetasUsadas = [...cuentaEtq.entries()].sort((a, b) => b[1] - a[1]);
   const texto = busqueda.trim().toLowerCase();
+  const enPausados = carpeta === "pausados" && !texto;
   const filtrados = filas.filter((f) => {
     /* Buscando por nombre se busca en todos: si escribes "Dani" es que
      * quieres a Daniela, esté pausada o no. */
     if (texto) return f.c.nombre.toLowerCase().includes(texto);
+    if (enPausados) return !f.activo;
     switch (filtro) {
       case "atencion":
         return f.atencion;
@@ -134,60 +136,70 @@ export default function ListaClientes({
         return f.sinRutina;
       case "sin-dieta":
         return f.sinDieta;
-      case "inactivos":
-        return !f.activo;
       default:
         if (filtro.startsWith("etq:")) return (etiquetas[f.c.id] ?? []).some((e) => e.texto === filtro.slice(4));
         return f.activo;
     }
   });
+  /* A–Z, como tus carpetas de Drive; con «Renuevan pronto», por fecha */
+  const ordenados = filtrados
+    .slice()
+    .sort((a, b) =>
+      filtro === "renuevan" && !texto && !enPausados
+        ? (renovacion[a.c.id]?.enDias ?? 99) - (renovacion[b.c.id]?.enDias ?? 99)
+        : Number(b.activo) - Number(a.activo) || a.c.nombre.localeCompare(b.c.nombre, "es")
+    );
 
+  function abrirCarpeta(c: "pausados" | null) {
+    setCarpeta(c);
+    setBusqueda("");
+    window.scrollTo(0, 0);
+  }
 
   return (
     <>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="h1">Clientes</h1>
-          <div className="sub !mb-0">
-            {FILTROS[0].n} {FILTROS[0].n === 1 ? "activo" : "activos"}
-            {nInactivos > 0 ? ` · ${nInactivos} ${nInactivos === 1 ? "pausado o de baja" : "pausados o de baja"}` : ""}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {FILTROS[0].n > 0 && (
-            <button
-              className="mini !w-[38px] !h-[38px]"
-              onClick={() => setMensajeVarios(true)}
-              aria-label="Mensaje a varios clientes"
-              title="Mensaje a varios"
-            >
-              <Megaphone size={17} />
-            </button>
-          )}
-          <button
-            className="ghost !py-2 !px-3 flex items-center gap-1.5 text-[13px] shrink-0"
-            onClick={() => setAnadiendo(true)}
-          >
-            <UserPlus size={15} /> Añadir
+      {enPausados ? (
+        <>
+          <button className="text-atenuado text-[13.5px] inline-flex items-center gap-1 mb-2" onClick={() => abrirCarpeta(null)}>
+            <ArrowLeft size={14} /> Clientes
           </button>
-        </div>
-      </div>
-
-      {sinAcceso > 0 && (
-        <section className="tarjeta tarjeta-acento !p-3.5 mt-3 !mb-0">
-          <div className="flex items-start gap-2 mb-2.5">
-            <KeyRound size={16} className="text-acento shrink-0 mt-[2px]" />
-            <div className="min-w-0">
-              <div className="font-bold text-[14.5px] leading-snug">
-                {sinAcceso === 1 ? "1 cliente sin acceso a la app" : `${sinAcceso} clientes sin acceso a la app`}
-              </div>
-              <div className="text-atenuado text-[12.5px] leading-snug">Tienen todo cargado, pero aún no han entrado</div>
+          <h1 className="h1">Pausados y bajas</h1>
+          <div className="sub">No te avisan de nada y se guarda todo lo pautado: rutinas, dietas, pesos y pagos.</div>
+        </>
+      ) : (
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="h1">Clientes</h1>
+            <div className="sub !mb-0">
+              {FILTROS[0].n} {FILTROS[0].n === 1 ? "activo" : "activos"} · una carpeta por cliente
             </div>
           </div>
-          <Link href="/clientes/acceso" className="cta !mb-0 flex items-center justify-center">
-            Darles acceso
-          </Link>
-        </section>
+          <div className="flex items-center gap-2 shrink-0">
+            {/* En el ordenador: todos en una tabla, como la hoja INGRESOS */}
+            <Link
+              href="/clientes/tabla"
+              className="ghost !py-2 !px-3 hidden md:flex items-center gap-1.5 text-[13px] shrink-0"
+            >
+              <Table2 size={15} /> Tabla
+            </Link>
+            {FILTROS[0].n > 0 && (
+              <button
+                className="mini !w-[38px] !h-[38px]"
+                onClick={() => setMensajeVarios(true)}
+                aria-label="Mensaje a varios clientes"
+                title="Mensaje a varios"
+              >
+                <Megaphone size={17} />
+              </button>
+            )}
+            <button
+              className="ghost !py-2 !px-3 flex items-center gap-1.5 text-[13px] shrink-0"
+              onClick={() => setAnadiendo(true)}
+            >
+              <UserPlus size={15} /> Añadir
+            </button>
+          </div>
+        </div>
       )}
 
       {anadiendo && <HojaAnadirCliente onCerrar={() => setAnadiendo(false)} />}
@@ -211,22 +223,57 @@ export default function ListaClientes({
         />
       )}
 
+      {!enPausados && (
+        <div className="relative mt-3.5 mb-3">
+          <Search
+            size={16}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-atenuado pointer-events-none"
+          />
+          <input
+            className="input !pl-10 !mb-0"
+            placeholder="Buscar cliente…"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+        </div>
+      )}
 
-      <div className="relative mt-3.5 mb-2.5">
-        <Search
-          size={16}
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-atenuado pointer-events-none"
-        />
-        <input
-          className="input !pl-10 !mb-0"
-          placeholder="Buscar cliente…"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-        />
-      </div>
+      {/* Carpetas especiales: como tu carpeta ❌ de Drive */}
+      {!texto && !enPausados && (nInactivos > 0 || sinAcceso > 0) && (
+        <section className="tarjeta !p-0 overflow-hidden !mb-3.5">
+          {nInactivos > 0 && (
+            <button
+              className="w-full flex items-center gap-3 px-3.5 py-3 text-left border-b border-borde last:border-0 anim-pulsable"
+              onClick={() => abrirCarpeta("pausados")}
+            >
+              <FolderX size={22} className="text-atenuado shrink-0" />
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold text-[14.5px]">Pausados y bajas</span>
+                <span className="block text-atenuado text-[12.5px] leading-snug">No avisan · se guarda todo lo pautado</span>
+              </span>
+              <span className="text-atenuado text-[13px] tabular-nums">{nInactivos}</span>
+              <ChevronRight size={16} className="text-atenuado shrink-0" />
+            </button>
+          )}
+          {sinAcceso > 0 && (
+            <Link
+              href="/clientes/acceso"
+              className="w-full flex items-center gap-3 px-3.5 py-3 border-b border-borde last:border-0 anim-pulsable"
+            >
+              <FolderKey size={22} className="text-atenuado shrink-0" />
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold text-[14.5px]">Sin acceso a la app</span>
+                <span className="block text-atenuado text-[12.5px] leading-snug">Todo cargado, falta darles acceso</span>
+              </span>
+              <span className="text-atenuado text-[13px] tabular-nums">{sinAcceso}</span>
+              <ChevronRight size={16} className="text-atenuado shrink-0" />
+            </Link>
+          )}
+        </section>
+      )}
 
       {/* Los filtros solo cuentan cuando no se está buscando */}
-      {!texto && clientes.length > 0 && (
+      {!texto && !enPausados && clientes.length > 0 && (
         <div className="flex flex-wrap gap-2 mb-3.5">
           {FILTROS.filter((f) => f.clave === "todos" || f.n > 0).map((f) => (
             <button
@@ -247,164 +294,115 @@ export default function ListaClientes({
 
       {clientes.length === 0 && (
         <div className="tarjeta text-atenuado text-[13.5px]">
-          Sin clientes todavía. Invita al primero con «+ Invitar».
+          Sin clientes todavía. Añade el primero con «Añadir».
         </div>
       )}
 
       {clientes.length > 0 && filtrados.length === 0 && (
         <div className="tarjeta text-atenuado text-[13.5px] text-center">
-          {texto ? `Nadie se llama «${busqueda.trim()}».` : "Nadie en este filtro. Bien."}
+          {texto ? `Nadie se llama «${busqueda.trim()}».` : enPausados ? "No hay nadie en pausa ni de baja." : "Nadie en este filtro. Bien."}
         </div>
       )}
 
-      {filtrados.length > 0 && (
+      {ordenados.length > 0 && (
         <>
-          {/* En tabla, como el Excel: de un vistazo, en qué semana va cada
-            * uno, cómo cumple y hacia dónde va su peso */}
-          <section className="tarjeta !p-0 overflow-hidden !mb-2">
-            <div
-              className="grid gap-2 px-3 py-2 bg-campo border-b border-borde text-atenuado text-[10.5px] font-semibold uppercase tracking-wide"
-              style={{ gridTemplateColumns: COLUMNAS }}
-            >
-              <span>Cliente</span>
-              <span className="text-center">Mesos</span>
-              <span>Micro</span>
-              <span className="text-right">Peso</span>
+          {!texto && (
+            <div className="flex justify-between items-center mb-2 px-0.5">
+              <span className="titulo-seccion !mb-0 !mt-1">{enPausados ? "En pausa o de baja · A–Z" : "Activos · A–Z"}</span>
+              {!enPausados && <span className="text-atenuado text-[12px]">Meso · semana · dieta</span>}
             </div>
-            {filtrados
-              .slice()
-              .sort((a, b) =>
-                filtro === "renuevan" && !texto
-                  ? (renovacion[a.c.id]?.enDias ?? 99) - (renovacion[b.c.id]?.enDias ?? 99)
-                  : Number(b.activo) - Number(a.activo) || ORDEN_NIVEL[a.estado.nivel] - ORDEN_NIVEL[b.estado.nivel]
-              )
-              .map(({ c, dias, estado, activo, sinRutina, sinDieta, revision }) => {
-                const actividad =
-                  dias === undefined ? "Sin sesiones" : dias === 0 ? "Entrenó hoy" : dias === 1 ? "Entrenó ayer" : `Hace ${dias} días`;
-                const aviso = !activo
-                  ? c.estado === "baja"
-                    ? "De baja"
-                    : "Pausado"
-                  : sinRutina && sinDieta
-                    ? "Sin rutina ni dieta"
-                    : sinRutina
-                      ? "Sin rutina"
-                      : sinDieta
-                        ? "Sin dieta"
-                        : estado.nivel !== "al-dia" && estado.motivo && dias !== undefined && dias >= 3
-                          ? `${dias} días sin entrenar`
-                          : estado.nivel !== "al-dia"
-                            ? estado.motivo
-                            : null;
-                const meso = mesociclo[c.id];
-                const peso = pesoSemana[c.id];
-                return (
-                  <Link
-                    key={c.id}
-                    href={`/clientes/${c.id}`}
-                    className={`grid gap-2 items-center px-3 py-2.5 border-b border-borde last:border-0 anim-pulsable ${activo ? "" : "opacity-60"}`}
-                    style={{ gridTemplateColumns: COLUMNAS }}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ background: activo ? ANILLO[estado.nivel] : "var(--color-borde-2)" }}
-                        title={estado.motivo ?? "Al día"}
-                      />
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[14px] leading-tight break-words">
-                          {c.nombre}
-                          {chatSinLeer[c.id] && (
-                            <MessageCircle size={13} className="text-acento inline-block align-[-1px] ml-1.5" fill="currentColor" aria-label="Te ha escrito" />
-                          )}
-                          {(alertas[c.id] ?? 0) > 0 && <span className="badge inline-flex align-middle ml-1.5">{alertas[c.id]}</span>}
-                        </div>
-                        <div
-                          className={`text-[11.5px] leading-snug break-words ${
-                            aviso ? (!activo ? "text-atenuado" : estado.nivel === "riesgo" ? "text-peligro" : "text-aviso") : "text-atenuado"
-                          }`}
-                        >
-                          {aviso ?? actividad}
-                          {activo && revision && revision.dias <= 3 && (
-                            <span className={`ml-1 font-bold ${revision.tono === "atrasada" ? "text-peligro" : "text-acento"}`}>
-                              · rev. {revision.corto}
-                            </span>
-                          )}
-                          {activo && renovacion[c.id] && (
-                            <span
-                              className={
-                                renovacion[c.id].tono === "peligro"
-                                  ? "text-peligro font-bold"
-                                  : renovacion[c.id].tono === "aviso"
-                                    ? "text-aviso font-semibold"
-                                    : "text-atenuado"
-                              }
-                            >
-                              {" · "}
-                              {renovacion[c.id].texto}
-                            </span>
-                          )}
-                        </div>
-                        {(c.estado === "pausado" || (etiquetas[c.id] ?? []).length > 0) && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {c.estado === "pausado" && (c.pausa_motivo || c.pausa_hasta) && (
-                              <span className="rounded-full px-1.5 py-px text-[10.5px] font-semibold bg-[#a98be8]/15 text-[#a98be8] break-words">
-                                ⏸ {[c.pausa_motivo, c.pausa_hasta ? `hasta ${new Date(`${c.pausa_hasta}T12:00:00Z`).toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "")}` : null].filter(Boolean).join(" · ")}
-                              </span>
-                            )}
-                            {(etiquetas[c.id] ?? []).map((e) => (
-                              <span key={e.texto} className={`rounded-full px-1.5 py-px text-[10.5px] font-semibold break-words ${CLASE_ETIQUETA[e.color] ?? CLASE_ETIQUETA.azul}`}>
-                                {e.texto}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+          )}
+          <section className="tarjeta !p-0 overflow-hidden !mb-6">
+            {ordenados.map(({ c, dias, estado, activo, sinRutina, sinDieta, revision }) => {
+              const aviso = !activo
+                ? c.estado === "baja"
+                  ? "De baja"
+                  : ["Pausado", c.pausa_motivo, c.pausa_hasta ? `hasta ${fechaDia(c.pausa_hasta)}` : null].filter(Boolean).join(" · ")
+                : sinRutina && sinDieta
+                  ? "Sin rutina ni dieta"
+                  : sinRutina
+                    ? "Sin rutina"
+                    : sinDieta
+                      ? "Sin dieta"
+                      : estado.nivel !== "al-dia" && estado.motivo && dias !== undefined && dias >= 3
+                        ? `${dias} días sin entrenar`
+                        : estado.nivel !== "al-dia"
+                          ? estado.motivo
+                          : null;
+              const meso = mesociclo[c.id];
+              /* MESO_07 · S10/12 · Dieta_16, como en tus carpetas */
+              const ruta = [
+                mesos[c.id] ? `MESO_${dos(mesos[c.id])}` : null,
+                meso ? `S${meso.semana}/${meso.total}` : null,
+                dietaNum[c.id] ? `Dieta_${dos(dietaNum[c.id])}` : null,
+              ].filter(Boolean).join(" · ");
+              /* Ámbar solo lo que ya va tarde (revisión atrasada, cobro vencido) */
+              const extra = (
+                activo
+                  ? [
+                      revision && revision.dias <= 3 ? { t: `rev. ${revision.corto}`, tarde: revision.tono === "atrasada" } : null,
+                      renovacion[c.id] && (renovacion[c.id].tono !== "normal" || filtro === "renuevan")
+                        ? { t: renovacion[c.id].texto, tarde: renovacion[c.id].tono === "peligro" }
+                        : null,
+                    ]
+                  : []
+              ).filter((x): x is { t: string; tarde: boolean } => !!x);
+              return (
+                <Link
+                  key={c.id}
+                  href={`/clientes/${c.id}`}
+                  className={`flex items-center gap-3 px-3.5 py-3 border-b border-borde last:border-0 anim-pulsable ${activo ? "" : "opacity-70"}`}
+                >
+                  <Folder size={22} className={`shrink-0 ${activo ? "text-acento" : "text-atenuado"}`} />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-[15px] leading-tight break-words">{c.nombre}</div>
+                    <div className="text-atenuado text-[12.5px] leading-snug break-words tabular-nums">
+                      {ruta || (activo ? "Sin meso ni dieta" : "")}
+                      {aviso && (
+                        <span className={activo ? "text-texto-2" : ""}>
+                          {ruta || activo ? " · " : ""}
+                          {aviso}
+                        </span>
+                      )}
+                      {extra.map((x) => (
+                        <span key={x.t} className={x.tarde ? "text-aviso" : "text-texto-2"}>{` · ${x.t}`}</span>
+                      ))}
+                    </div>
+                    {(etiquetas[c.id] ?? []).length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {(etiquetas[c.id] ?? []).map((e) => (
+                          <span key={e.texto} className={`rounded-full px-1.5 py-px text-[10.5px] font-semibold break-words ${CLASE_ETIQUETA[e.color] ?? CLASE_ETIQUETA.azul}`}>
+                            {e.texto}
+                          </span>
+                        ))}
                       </div>
-                    </div>
-                    <div className="text-center text-[17px] font-bold tabular-nums">{mesos[c.id] ?? <span className="text-atenuado text-[11.5px]">–</span>}</div>
-                    <div className="min-w-0">
-                      {meso ? (
-                        <>
-                          <div className="text-[11.5px] tabular-nums mb-1">
-                            <b>S{meso.semana}</b>
-                            <span className="text-atenuado">/{meso.total}</span>
-                          </div>
-                          <BarraMesociclo semana={meso.semana} total={meso.total} alto={5} />
-                        </>
-                      ) : (
-                        <span className="text-atenuado text-[11.5px]">–</span>
-                      )}
-                    </div>
-                    <div className="text-right tabular-nums">
-                      {!peso ? (
-                        <span className="text-atenuado text-[13px] font-bold">–</span>
-                      ) : (
-                        <>
-                          <div className={`text-[13.5px] leading-tight ${peso.pasada ? "text-atenuado font-semibold" : "font-bold"}`}>
-                            {String(peso.media.toFixed(1)).replace(".", ",")}
-                          </div>
-                          <div
-                            className="text-[10.5px] font-semibold leading-tight"
-                            style={{
-                              color: peso.pasada || peso.bien === null ? "var(--color-atenuado)" : peso.bien ? "var(--color-verde)" : "var(--color-peligro)",
-                            }}
-                          >
-                            {peso.pasada
-                              ? "sem. pasada"
-                              : peso.cambioPct === null
-                                ? ""
-                                : `${peso.cambioPct > 0 ? "+" : peso.cambioPct < 0 ? "−" : ""}${Math.abs(peso.cambioPct).toFixed(2).replace(".", ",")} %`}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </Link>
-                );
-              })}
+                    )}
+                  </div>
+                  {/* El único rojo de la lista: te ha escrito y espera respuesta */}
+                  {chatSinLeer[c.id] && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-peligro text-white text-[10.5px] font-bold px-1.5 py-0.5 shrink-0">
+                      <MessageCircle size={11} fill="currentColor" aria-hidden />
+                      Te escribe
+                    </span>
+                  )}
+                  <ChevronRight size={16} className="text-atenuado shrink-0" />
+                </Link>
+              );
+            })}
           </section>
-          <div className="text-atenuado text-[11.5px] mb-6">Punto: verde al día · ámbar ojo · rojo necesita algo</div>
         </>
       )}
     </>
   );
+}
+
+/** 7 → «07», como MESOCICLO_07 */
+function dos(n: number) {
+  return String(n).padStart(2, "0");
+}
+
+function fechaDia(iso: string) {
+  return new Date(`${iso}T12:00:00Z`)
+    .toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "UTC" })
+    .replace(".", "");
 }

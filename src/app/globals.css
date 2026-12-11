@@ -579,10 +579,10 @@ body {
     background: var(--color-borde-2);
   }
   .punto-estado-riesgo {
-    background: var(--color-peligro);
+    background: var(--color-aviso);
   }
   .punto-estado-atencion {
-    background: var(--color-aviso);
+    background: var(--color-atenuado);
   }
   .punto-estado-neutro {
     background: var(--color-borde-2);

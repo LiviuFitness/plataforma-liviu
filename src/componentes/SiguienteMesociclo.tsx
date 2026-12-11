@@ -8,6 +8,7 @@ import { avisarCambio } from "@/lib/avisos";
 import CreadorMesociclo from "@/componentes/CreadorMesociclo";
 import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 import type { Ejercicio, RutinaUI } from "@/lib/tipos";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 /** "Press de banca inclinado 30º con mancuernas" → "press de banca inclinado 30º" */
 const corto = (s: string) => {
@@ -91,7 +92,7 @@ export default function SiguienteMesociclo({
   const [propuesta, setPropuesta] = useState("");
   const [creando, setCreando] = useState(false);
 
-  const total = Math.max(1, ...rutina.dias.map((d) => d.semana));
+  const total = semanasDelMeso(rutina.dias.map((d) => d.semana));
   const alFinal = rutina.semana_actual >= total - 1;
 
   function empezar() {

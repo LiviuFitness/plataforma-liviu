@@ -1,7 +1,6 @@
 import Link from "next/link";
 import {
   CalendarCheck,
-  ClipboardCheck,
   ChevronRight,
   Wallet,
   TrendingDown,
@@ -22,15 +21,15 @@ import { cuandoRenueva, estadoRenovacion, fechaCorta } from "@/lib/renovaciones"
 import type { Plan } from "@/lib/tipos";
 import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/lib/listosSubir";
 import { calcularSugerencias } from "@/lib/sugerencias";
-import RenuevanSemana, { type FilaRenovacion } from "./RenuevanSemana";
+import { type FilaRenovacion } from "./RenuevanSemana";
 import ListosSubir from "./ListosSubir";
 import MensajesSugeridos from "./MensajesSugeridos";
-import Recordatorios, { type Recordatorio } from "./Recordatorios";
+import { type Recordatorio } from "./Recordatorios";
 import GrupoPanel from "@/componentes/GrupoPanel";
 import EntrenosPorVer from "./EntrenosPorVer";
-import BandejaHoy, { type TareaHoy } from "./BandejaHoy";
-import { fechaLarga, mensajeQueToca, type DatosMensaje } from "@/lib/mensajesGuardados";
-import { cargarMensajesGuardados } from "@/lib/mensajesGuardadosServidor";
+import VistaPendiente, { type MesoPorPreparar } from "./VistaPendiente";
+import { clientesSinLeer } from "@/lib/chatSinLeer";
+import { faltanSemanas, semanasDelMeso, textoSemanas } from "@/lib/semanasMeso";
 
 interface RecordSemana {
   cliente_id: string;
@@ -62,12 +61,16 @@ function agrupar(filas: { cliente_id: string; fecha: string }[]): Map<string, st
 }
 
 /**
- * Pantalla "Hoy". Dos vistas: «Pendiente», solo lo que pide hacer algo y
- * por orden de urgencia (responder, entrenos por ver, revisiones,
- * seguimiento, cobros), y «Resumen», las cifras y lo informativo.
+ * Pantalla "Hoy". Dos vistas: «Pendiente», solo lo que no puede esperar
+ * (quien te ha escrito) y cuatro carpetas (mesos por preparar, revisión
+ * semanal, cobros del mes, entrenos de hoy) que se abren aquí mismo; y
+ * «Resumen», las cifras, el seguimiento y lo informativo. Quién no apunta,
+ * dietas sin tocar y peso estancado esperan a la revisión del sábado.
  */
-export default async function PaginaHoy({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
-  const resumen = (await searchParams).vista === "resumen";
+export default async function PaginaHoy({ searchParams }: { searchParams: Promise<{ vista?: string; carpeta?: string }> }) {
+  const parametros = await searchParams;
+  const resumen = parametros.vista === "resumen";
+  const carpeta = parametros.carpeta ?? null;
   const supabase = await crearClienteServidor();
   const yo = await obtenerUsuario();
   /* ¿Tiene los avisos activados en algún dispositivo? Sin ellos no le
@@ -95,7 +98,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
     { data: comidasRecientes },
     { count: compartidos },
     { data: rutinasMeso },
-    { data: pausadosRaw },
+    { count: porVer },
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -126,7 +129,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       .eq("estado", "nuevo"),
     supabase
       .from("mensajes")
-      .select("cliente_id, remitente, creado_en")
+      .select("id, cliente_id, remitente, creado_en, texto, imagen")
       .order("creado_en", { ascending: false })
       .limit(500),
     /* "Toca revisar la dieta": la dieta de entreno activa de cada uno,
@@ -198,12 +201,14 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       .eq("activa", true)
       .eq("es_plantilla", false)
       .not("cliente_id", "is", null),
+    /* Entrenos de los últimos 3 días que aún no has visto (si falta la
+     * columna vista_en, la cuenta sale vacía y la carpeta dice 0) */
     supabase
-      .from("profiles")
-      .select("id, nombre, pausa_hasta, pausa_motivo")
-      .eq("rol", "cliente")
-      .eq("estado", "pausado")
-      .order("nombre"),
+      .from("sesiones")
+      .select("id", { count: "exact", head: true })
+      .is("vista_en", null)
+      .not("fecha_fin", "is", null)
+      .gte("fecha_inicio", new Date(new Date().setDate(new Date().getDate() - 3)).toISOString()),
   ]);
   const compartidosSemana = compartidos ?? 0;
 
@@ -215,7 +220,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
   const rutinasFin = (rutinasMeso ?? [])
     .map((r) => {
       const dias = (r.rutina_dias ?? []) as { id: string; semana: number }[];
-      return { ...r, dias, total: Math.max(0, ...dias.map((d) => d.semana)) };
+      return { ...r, dias, total: dias.length ? semanasDelMeso(dias.map((d) => d.semana)) : 0 };
     })
     .filter((r) => activosIds.has(r.cliente_id as string) && r.total >= 4 && Number(r.semana_actual) >= r.total - 1);
   const diasPenultima = rutinasFin.flatMap((r) => r.dias.filter((d) => d.semana === r.total - 1).map((d) => d.id));
@@ -375,7 +380,10 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       ultimoMensajeTuyo.set(m.cliente_id, new Date(m.creado_en).getTime());
     }
   }
-  const esperandoRespuesta = listaClientes.filter((c) => chatSinResponder.get(c.id));
+  /* «Te esperan»: te han escrito y aún no has abierto su chat (en
+   * cuanto lo abres, sale de aquí y del número de la barra) */
+  const sinLeer = await clientesSinLeer(supabase, (mensajes ?? []) as { id: string; cliente_id: string; remitente: string }[]);
+  const esperandoRespuesta = listaClientes.filter((c) => chatSinResponder.get(c.id) && sinLeer.has(c.id));
 
   /* La semana, cliente a cliente: siete casillas de lunes a domingo.
    * Sustituye a "Actividad reciente", que repetía los mismos nombres que
@@ -498,7 +506,11 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
         foto: fotoDe.get(clienteId) ?? null,
         ultimoImporte: suyos[0]?.importe ?? null,
       };
-      if (e.pendiente.enDias <= 6) {
+      /* «Cobros del mes»: lo pendiente hasta fin de mes (o en 7 días, si
+       * el mes acaba antes) y lo ya cobrado de este mes */
+      const finMes = new Date(hoyFecha.getFullYear(), hoyFecha.getMonth() + 1, 0);
+      const delMes = (f: Date) => f.getFullYear() === hoyFecha.getFullYear() && f.getMonth() === hoyFecha.getMonth();
+      if (e.pendiente.enDias <= 6 || e.pendiente.fecha <= finMes) {
         const r = e.pendiente;
         return [{
           ...comun,
@@ -511,7 +523,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
           pagoImporte: null,
         }];
       }
-      if (e.cobrada && e.cobrada.enDias >= 0 && e.cobrada.enDias <= 6) {
+      if (e.cobrada && (delMes(e.cobrada.fecha) || (e.cobrada.enDias >= 0 && e.cobrada.enDias <= 6))) {
         const r = e.cobrada;
         return [{
           ...comun,
@@ -592,163 +604,127 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
       };
     });
 
-  const revisionesYa = revisionesSemana.filter((r) => r.dias <= 0);
 
-  /* ---------- Bandeja «Hoy» ---------- */
-  const tareas: TareaHoy[] = [];
-  if ((leadsNuevos ?? 0) > 0) {
-    tareas.push({
-      clave: `leads:${hoyIso}`,
-      grupo: "urgente",
-      clienteId: null,
-      nombre: `${leadsNuevos} ${leadsNuevos === 1 ? "lead nuevo" : "leads nuevos"}`,
-      texto: "Sin contestar, del QR de planes.",
-      accion: { texto: "Ver", href: "/leads", tono: "azul" },
-    });
+  /* Seguimiento (sugerencias, listos para subir…): ahora en «Resumen» */
+  const haySeguimiento = enfrian.length + alegrias.length + listos.length + listosParaAvanzar.length > 0;
+
+  /* ---------- «Te esperan»: solo quien te ha escrito ---------- */
+  const ultimoMensaje = new Map<string, { texto: string; imagen: boolean; creado: string }>();
+  for (const m of mensajes ?? []) {
+    if (!ultimoMensaje.has(m.cliente_id)) {
+      ultimoMensaje.set(m.cliente_id, {
+        texto: String(m.texto ?? "").trim(),
+        imagen: !!m.imagen,
+        creado: m.creado_en as string,
+      });
+    }
   }
-  const ultimoMensaje = new Map<string, string>();
-  for (const m of mensajes ?? []) if (!ultimoMensaje.has(m.cliente_id)) ultimoMensaje.set(m.cliente_id, m.creado_en as string);
-  for (const c of esperandoRespuesta) {
-    tareas.push({
-      clave: `chat:${c.id}:${ultimoMensaje.get(c.id) ?? ""}`,
-      grupo: "urgente",
-      clienteId: c.id,
-      nombre: c.nombre,
-      texto: "Te ha escrito y espera respuesta.",
-      accion: { texto: "Responder", href: `/clientes/${c.id}?vista=chat`, tono: "verde" },
-    });
-  }
-  for (const r of revisionesYa) {
-    tareas.push({
-      clave: `rev:${r.id}:${r.fecha}`,
-      grupo: "urgente",
-      clienteId: r.id,
-      nombre: r.nombre,
-      texto: r.dias < 0 ? `Revisión atrasada (${r.corto}).` : "Le toca la revisión hoy.",
-      pill: r.dias < 0 ? { tono: "rojo", texto: r.corto } : undefined,
-      accion: { texto: "Revisar", href: "/revision", tono: "azul" },
-    });
-  }
-  /* Vuelven de su pausa (el aviso diario les quita la pausa ese día) */
-  for (const c of listaClientes) {
-    const hasta = c.pausa_hasta as string | null;
-    if (!hasta || hasta > hoyIso || hasta < sumarDias(hoyIso, -3)) continue;
-    tareas.push({
-      clave: `vuelve:${c.id}:${hasta}`,
-      grupo: "urgente",
-      clienteId: c.id,
-      nombre: c.nombre,
-      texto: `Vuelve de su pausa${c.pausa_motivo ? ` (${String(c.pausa_motivo).toLowerCase()})` : ""}. Escríbele para arrancar.`,
-      accion: { texto: "Mensaje", href: `/clientes/${c.id}?vista=chat`, tono: "verde" },
-    });
-  }
+  const horaMensaje = (iso: string) => {
+    const dia = new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+    return dia === hoyIso
+      ? new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" })
+      : new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "Europe/Madrid" }).replace(".", "");
+  };
+  const teEsperan = esperandoRespuesta
+    .map((c) => {
+      const u = ultimoMensaje.get(c.id);
+      return {
+        id: c.id as string,
+        nombre: c.nombre as string,
+        texto: u?.texto || (u?.imagen ? "Foto o vídeo" : ""),
+        hora: u ? horaMensaje(u.creado) : "",
+        creado: u?.creado ?? "",
+      };
+    })
+    /* Quien lleva más rato esperando, primero */
+    .sort((a, b) => a.creado.localeCompare(b.creado));
+
+  /* ---------- Carpetas ---------- */
   const diasSinEntrenar = new Map<string, number>();
   for (const c of listaClientes) {
     const ses = sesionesPorCliente.get(c.id);
     if (ses?.length) diasSinEntrenar.set(c.id, Math.floor((ahora - new Date(ses[0].fecha).getTime()) / DIA_MS));
   }
-  for (const m of mesociclos) {
-    const acabado = m.semana >= m.total;
-    const sin = diasSinEntrenar.get(m.clienteId) ?? 0;
-    tareas.push({
-      clave: `meso:${m.rutinaId}:${m.semana}`,
-      grupo: acabado || m.completa ? "urgente" : "semana",
-      clienteId: m.clienteId,
-      nombre: m.nombre,
-      texto: acabado
-        ? `En la última semana del meso (${m.semana} de ${m.total}). Prepárale el siguiente.`
-        : m.completa
-          ? `Ha completado la semana ${m.semana} de ${m.total}: le queda 1. Prepárale el siguiente.`
-          : `Va por la semana ${m.semana} de ${m.total}. Ve pensando el siguiente.${sin >= 5 ? ` Lleva ${sin} días sin apuntar.` : ""}`,
-      accion: { texto: "Crear meso", href: `/clientes/${m.clienteId}?vista=entreno`, tono: "azul" },
-    });
-  }
-  const conTarea = new Set<string>();
-  for (const c of listaClientes) {
-    const ses = sesionesPorCliente.get(c.id) ?? [];
-    const dias = diasSinEntrenar.get(c.id);
-    const desdeAlta = c.fecha_alta ? Math.floor((ahora - new Date(c.fecha_alta).getTime()) / DIA_MS) : 0;
-    if (dias === undefined ? desdeAlta < 7 : dias < 5) continue;
-    conTarea.add(c.id);
-    tareas.push({
-      clave: `apunta:${c.id}:${ses[0]?.fecha ?? "nunca"}`,
-      grupo: dias === undefined || dias >= 10 ? "urgente" : "seguimiento",
-      clienteId: c.id,
-      nombre: c.nombre,
-      texto: dias === undefined ? "Aún no ha apuntado ningún entreno." : `${dias} días sin apuntar entreno.`,
-      pill: dias === undefined ? undefined : { tono: dias >= 10 ? "rojo" : "ambar", texto: `${dias} d` },
-      accion: { texto: "Mensaje", href: `/clientes/${c.id}?vista=chat`, tono: "verde" },
-      pausar: `/clientes/${c.id}?pausar=1`,
-    });
-  }
-  for (const r of enRiesgo) {
-    if (conTarea.has(r.clienteId)) continue;
-    tareas.push({
-      clave: `riesgo:${r.clienteId}:${hoyIso.slice(0, 7)}`,
-      grupo: "seguimiento",
-      clienteId: r.clienteId,
-      nombre: r.nombre,
-      texto: `En riesgo: ${r.motivos.slice(0, 2).join(" · ")}.`,
-      accion: { texto: "Ver", href: `/clientes/${r.clienteId}`, tono: "azul" },
-    });
-  }
-  /* Mensajes guardados: las tareas con «Mensaje» (y las de fin de meso)
-   * llevan lo de su cliente para rellenar la plantilla que le toca */
-  const mensajesGuardados = await cargarMensajesGuardados(supabase);
-  const idDeClave = new Map(mensajesGuardados.filter((m) => m.clave).map((m) => [m.clave!, m.id]));
-  const datosMensaje = (clienteId: string): DatosMensaje | null => {
-    const c = listaClientes.find((x) => x.id === clienteId);
-    if (!c) return null;
-    const r = (rutinasMeso ?? []).find((x) => x.cliente_id === clienteId);
-    const semanas = ((r?.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana);
-    const ren = estadoRenovacion(
-      { fecha_alta: c.fecha_alta, plan: c.plan as Plan | null, renovacion_base: c.renovacion_base },
-      listaPagos.filter((p) => p.clienteId === clienteId).map((p) => p.fecha),
-      hoyFecha
-    );
-    return {
-      nombre: c.nombre as string,
-      diasSinApuntar: diasSinEntrenar.get(clienteId) ?? null,
-      diasDeAlta: c.fecha_alta ? Math.floor((ahora - new Date(c.fecha_alta).getTime()) / DIA_MS) : 0,
-      meso: (r?.nombre as string | null) ?? null,
-      semana: r ? Number(r.semana_actual) : null,
-      total: semanas.length ? Math.max(...semanas) : null,
-      plan: (c.plan as string | null) ?? null,
-      fechaRenovacion: ren ? fechaLarga(ren.pendiente.fecha) : null,
-      renuevaEn: ren ? ren.pendiente.enDias : null,
-    };
-  };
-  for (const t of tareas) {
-    if (!t.clienteId) continue;
-    const esMeso = t.clave.startsWith("meso:");
-    if (!esMeso && t.accion.texto !== "Mensaje") continue;
-    const datos = datosMensaje(t.clienteId);
-    if (!datos) continue;
-    const clave = esMeso ? "fin_meso" : t.clave.startsWith("apunta:") ? "no_apunta" : mensajeQueToca(datos);
-    t.mensaje = { datos, sugerido: clave ? (idDeClave.get(clave) ?? null) : null };
-  }
 
-  const claves = tareas.map((t) => t.clave);
-  const { data: marcadas } = claves.length
-    ? await supabase.from("tareas_hoy").select("clave, fecha, estado").in("clave", claves)
-    : { data: [] as { clave: string; fecha: string; estado: string }[] };
-  const hechasAntes: string[] = [];
-  const hechasHoy: string[] = [];
-  const apartadas: string[] = [];
-  for (const m of marcadas ?? []) {
-    if (m.estado === "hecha") (m.fecha === hoyIso ? hechasHoy : hechasAntes).push(m.clave as string);
-    else if (m.fecha === hoyIso) apartadas.push(m.clave as string);
-  }
-  const pausados = (pausadosRaw ?? []).map((p) => ({
-    id: p.id as string,
-    nombre: p.nombre as string,
-    detalle: [p.pausa_motivo, p.pausa_hasta ? `hasta el ${new Date(`${p.pausa_hasta}T12:00:00Z`).toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "")}` : null]
-      .filter(Boolean)
-      .join(", ")
-      .toLowerCase(),
-  }));
-  const haySeguimiento =
-    enfrian.length + alegrias.length + listos.length + listosParaAvanzar.length + recordatorios.length > 0;
+  /* Mesos por preparar: los que acaban ya y los de la semana que viene */
+  const mesosYa = mesociclos.filter((m) => m.semana >= m.total || m.completa);
+  const mesosLuego = mesociclos.filter((m) => !(m.semana >= m.total || m.completa));
+
+  /* Semanas sin cargar: todos los mesos son de 12 semanas. Si va por su
+   * última semana cargada (o por una que no tiene días), avisa para que
+   * no se quede sin entreno sin que te enteres. */
+  const faltanCargar: MesoPorPreparar[] = (rutinasMeso ?? []).flatMap((r) => {
+    if (!activosIds.has(r.cliente_id as string)) return [];
+    const semana = Number(r.semana_actual);
+    const f = faltanSemanas(((r.rutina_dias ?? []) as { semana: number }[]).map((d) => d.semana), semana);
+    if (!f) return [];
+    return [{
+      clienteId: r.cliente_id as string,
+      rutinaId: r.id as string,
+      nombre: (listaClientes.find((c) => c.id === r.cliente_id)?.nombre as string) ?? "Cliente",
+      estado: f.sinEntreno
+        ? `Va por la semana ${semana} y no está cargada: no tiene qué entrenar`
+        : `Va por la semana ${semana}, la última cargada · faltan la ${textoSemanas(f.faltan)}`,
+    }];
+  });
+
+  /* Lo que espera a la revisión del sábado (ya no sale suelto en Hoy) */
+  const noApuntan = listaClientes
+    .map((c) => {
+      const dias = diasSinEntrenar.get(c.id);
+      const desdeAlta = c.fecha_alta ? Math.floor((ahora - new Date(c.fecha_alta).getTime()) / DIA_MS) : 0;
+      if (dias === undefined ? desdeAlta < 7 : dias < 5) return null;
+      return { id: c.id as string, nombre: c.nombre as string, dias: dias ?? null };
+    })
+    .filter((x): x is { id: string; nombre: string; dias: number | null } => x !== null)
+    .sort((a, b) => (b.dias ?? 999) - (a.dias ?? 999));
+  const vuelvenPausa = listaClientes.filter((c) => {
+    const hasta = c.pausa_hasta as string | null;
+    return !!hasta && hasta <= hoyIso && hasta >= sumarDias(hoyIso, -3);
+  });
+  const idxHoy = (new Date(`${hoyIso}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const hastaSabado = (5 - idxHoy + 7) % 7;
+  const sabado = sumarDias(hoyIso, hastaSabado);
+  const diaSabado = Number(sabado.slice(8, 10));
+  const avisosRevision = revisionesSemana.length + noApuntan.length + tocaRevisar.length + vuelvenPausa.length;
+
+  /* Entrenos de hoy */
+  const entrenosHoy = (sesiones ?? []).filter(
+    (s) => new Date(s.fecha_inicio).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" }) === hoyIso
+  ).length;
+  const nPorVer = porVer ?? 0;
+
+  const carpetas = [
+    {
+      clave: "mesos",
+      titulo: "Mesos por preparar",
+      color: "var(--color-dorado)",
+      sub:
+        (mesociclos.length === 0
+          ? "Ninguno acaba pronto"
+          : `${mesosYa.length} ${mesosYa.length === 1 ? "acaba" : "acaban"} · ${mesosLuego.length} la semana que viene`) +
+        (faltanCargar.length ? ` · ${faltanCargar.length} sin semanas cargadas` : ""),
+    },
+    {
+      clave: "revision",
+      titulo: "Revisión semanal",
+      color: "var(--color-verde)",
+      sub: `${hastaSabado === 0 ? "Hoy, sábado" : `Sábado ${diaSabado}`} · ${avisosRevision} ${avisosRevision === 1 ? "cosa" : "cosas"}`,
+    },
+    {
+      clave: "cobros",
+      titulo: `Cobros de ${nombreMes}`,
+      color: "var(--color-turquesa)",
+      sub: sinCobrar.length === 0 ? `${euros(cobradoMes)} cobrados` : `${sinCobrar.length} por cobrar · ${euros(cobradoMes)} cobrados`,
+    },
+    {
+      clave: "entrenos",
+      titulo: "Entrenos de hoy",
+      color: "var(--color-acento)",
+      sub: `${entrenosHoy} ${entrenosHoy === 1 ? "subido" : "subidos"}${nPorVer > 0 ? ` · ${nPorVer} por ver` : ""} · sin prisa`,
+    },
+  ] as const;
+  const abierta = carpetas.find((c) => c.clave === carpeta) ?? null;
 
   return (
     <>
@@ -778,67 +754,69 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
 
       {!resumen ? (
         <>
-          <BandejaHoy
-            tareas={tareas}
-            hechasAntes={hechasAntes}
-            hechasHoy={hechasHoy}
-            apartadas={apartadas}
-            hoy={hoyIso}
-            pausados={pausados}
-            mensajesGuardados={mensajesGuardados}
+          <VistaPendiente
+            teEsperan={teEsperan}
+            carpetas={[...carpetas]}
+            abierta={abierta?.clave ?? null}
+            mesosYa={mesosYa}
+            mesosLuego={mesosLuego}
+            faltanCargar={faltanCargar}
+            revisionesSemana={revisionesSemana}
+            noApuntan={noApuntan}
+            tocaRevisar={tocaRevisar}
+            vuelvenPausa={vuelvenPausa.map((c) => ({ id: c.id as string, nombre: c.nombre as string, pausa_motivo: (c.pausa_motivo as string | null) ?? null }))}
+            nombreMes={nombreMes}
+            cobradoMes={cobradoMes}
+            pendienteImporte={pendienteImporte}
+            nSinCobrar={sinCobrar.length}
+            filasRenovacion={filasRenovacion}
+            nPorVer={nPorVer}
+            recordatorios={recordatorios}
+            leadsNuevos={leadsNuevos ?? 0}
+            fotos={Object.fromEntries(fotoDe)}
+            entrenosPorVer={
+              abierta?.clave === "entrenos" ? (
+                <EntrenosPorVer
+                  nombres={new Map(listaClientes.map((c) => [c.id as string, c.nombre as string]))}
+                  fotos={fotoDe}
+                  records={recordPorCliente}
+                />
+              ) : null
+            }
           />
-
-          <EntrenosPorVer
-            nombres={new Map(listaClientes.map((c) => [c.id as string, c.nombre as string]))}
-            fotos={fotoDe}
-            records={recordPorCliente}
-          />
-
-          <GrupoPanel titulo="REVISIONES" Icono={ClipboardCheck} color="var(--color-verde)">
-            <Link href="/revision" className="tarjeta tarjeta-verde !p-4 mb-5 block anim-pulsable">
-              <div className="flex items-center gap-3">
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-[14.5px] leading-tight">
-                    {revisionesSemana.length === 0
-                      ? "Ninguna con fecha esta semana"
-                      : `${revisionesSemana.length} ${revisionesSemana.length === 1 ? "revisión" : "revisiones"} esta semana`}
-                  </div>
-                  <div className="text-texto-2 text-[12.5px] leading-snug break-words">
-                    {revisionesYa.length > 0
-                      ? `${revisionesYa.length === 1 ? "Toca ya" : "Tocan ya"}: ${revisionesYa.map((r) => r.nombre.split(" ")[0]).join(", ")}`
-                      : "Abrir el tablero de la semana"}
-                  </div>
-                </div>
-                {revisionesYa.length > 0 && <span className="badge">{revisionesYa.length}</span>}
-                <ChevronRight size={16} className="text-atenuado shrink-0" />
+        </>
+      ) : (
+        <>
+          {/* Las cifras, cada una con de qué habla */}
+          <div className="grid grid-cols-3 gap-2 mb-5">
+            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
+              <div className="titulo-tarjeta !text-[10px] !mb-1.5">Clientes</div>
+              <div className="num-grande !text-[23px]">{listaClientes.length}</div>
+            </div>
+            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
+              <div className="titulo-tarjeta !text-[10px] !mb-1.5">Entrenos</div>
+              <div className="flex items-baseline gap-1.5 justify-center flex-wrap">
+                <span className="num-grande !text-[23px]">{entrenosEstaSemana}</span>
+                {entrenosSemanaPasada > 0 && (
+                  <span
+                    className="flex items-center gap-0.5 text-[11.5px] font-semibold"
+                    style={{ color: entrenosEstaSemana >= entrenosSemanaPasada ? "var(--color-verde)" : "var(--color-aviso)" }}
+                  >
+                    {entrenosEstaSemana >= entrenosSemanaPasada ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
+                    {entrenosEstaSemana - entrenosSemanaPasada > 0 ? "+" : ""}
+                    {entrenosEstaSemana - entrenosSemanaPasada}
+                  </span>
+                )}
               </div>
-            </Link>
-            {tocaRevisar.length > 0 && (
-              <>
-                <div className="flex items-baseline justify-between gap-2">
-                  <div className="titulo-seccion">Dieta sin tocar</div>
-                  <span className="text-atenuado text-[12px] shrink-0">4 semanas o más</span>
-                </div>
-                <div className="superficie px-4 mb-6">
-                  {tocaRevisar.map((r) => (
-                    <Link key={r.clienteId} href={`/clientes/${r.clienteId}?vista=progreso`} className="fila">
-                      <Avatar nombre={r.nombre} tamano={34} foto={fotoDe.get(r.clienteId)} />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-[14.5px] leading-tight break-words">{r.nombre}</div>
-                        <div className="text-texto-2 text-[12.5px] leading-snug break-words">
-                          {r.nuncaAjustada ? `Sin ajustes en ${r.dias} días` : `Último ajuste hace ${r.dias} días`}
-                        </div>
-                        {r.estancadoSemanas > 0 && (
-                          <div className="text-aviso text-[12px] font-semibold">Peso estancado {r.estancadoSemanas} semanas</div>
-                        )}
-                      </div>
-                      <ChevronRight size={16} className="text-atenuado shrink-0" />
-                    </Link>
-                  ))}
-                </div>
-              </>
-            )}
-          </GrupoPanel>
+            </div>
+            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
+              <div className="titulo-tarjeta !text-[10px] !mb-1.5">En riesgo</div>
+              <div className={`num-grande !text-[23px] ${enRiesgo.length > 0 ? "text-aviso" : ""}`}>{enRiesgo.length}</div>
+            </div>
+          </div>
+          <div className="text-atenuado text-[12px] -mt-3 mb-5 px-1 leading-snug">
+            Entrenos de esta semana (la pasada, {entrenosSemanaPasada}) · adherencia media {media}% en 28 días
+          </div>
 
           {haySeguimiento && (
             <GrupoPanel titulo="SEGUIMIENTO" Icono={HeartPulse} color="var(--color-turquesa)">
@@ -870,52 +848,8 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
                   <ListosSubir items={listos} fotos={Object.fromEntries(fotoDe)} />
                 </>
               )}
-              <Recordatorios items={recordatorios} />
             </GrupoPanel>
           )}
-
-          {filasRenovacion.length > 0 && (
-            <GrupoPanel titulo="COBROS" Icono={Wallet} color="var(--color-dorado)">
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="titulo-seccion">Renuevan esta semana</div>
-                <span className="text-atenuado text-[12px] shrink-0">próximos 7 días</span>
-              </div>
-              <RenuevanSemana filas={filasRenovacion} />
-            </GrupoPanel>
-          )}
-        </>
-      ) : (
-        <>
-          {/* Las cifras, cada una con de qué habla */}
-          <div className="grid grid-cols-3 gap-2 mb-5">
-            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
-              <div className="titulo-tarjeta !text-[10px] !mb-1.5">Clientes</div>
-              <div className="num-grande !text-[23px]">{listaClientes.length}</div>
-            </div>
-            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
-              <div className="titulo-tarjeta !text-[10px] !mb-1.5">Entrenos</div>
-              <div className="flex items-baseline gap-1.5 justify-center flex-wrap">
-                <span className="num-grande !text-[23px]">{entrenosEstaSemana}</span>
-                {entrenosSemanaPasada > 0 && (
-                  <span
-                    className="flex items-center gap-0.5 text-[11.5px] font-semibold"
-                    style={{ color: entrenosEstaSemana >= entrenosSemanaPasada ? "var(--color-verde)" : "var(--color-aviso)" }}
-                  >
-                    {entrenosEstaSemana >= entrenosSemanaPasada ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
-                    {entrenosEstaSemana - entrenosSemanaPasada > 0 ? "+" : ""}
-                    {entrenosEstaSemana - entrenosSemanaPasada}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="tarjeta !mb-0 min-w-0 !p-3 text-center">
-              <div className="titulo-tarjeta !text-[10px] !mb-1.5">En riesgo</div>
-              <div className={`num-grande !text-[23px] ${enRiesgo.length > 0 ? "text-peligro" : ""}`}>{enRiesgo.length}</div>
-            </div>
-          </div>
-          <div className="text-atenuado text-[12px] -mt-3 mb-5 px-1 leading-snug">
-            Entrenos de esta semana (la pasada, {entrenosSemanaPasada}) · adherencia media {media}% en 28 días
-          </div>
 
           <GrupoPanel titulo="ENTRENAMIENTO" Icono={Dumbbell}>
             <div className="titulo-seccion">La semana</div>
@@ -992,7 +926,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
               <div className="flex justify-between gap-3 flex-wrap text-[12.5px] mt-3 pt-3 border-t border-borde">
                 <span className="text-atenuado">
                   {sinCobrar.length === 0 ? (
-                    "Nada pendiente esta semana"
+                    "Nada pendiente este mes"
                   ) : (
                     <>
                       Pendiente {pendienteImporte > 0 && <b className="text-aviso">{euros(pendienteImporte)} </b>}·{" "}

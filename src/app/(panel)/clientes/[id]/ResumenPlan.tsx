@@ -9,6 +9,7 @@ import IconoMancuerna from "@/componentes/IconoMancuerna";
 import type { SesionHistorial } from "@/lib/progresoEntreno";
 import type { Dieta, Medida, Mensaje, RevisionKcal, RutinaUI } from "@/lib/tipos";
 import type { Vista } from "./FichaCliente";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 
@@ -91,7 +92,7 @@ export default function ResumenPlan({
   const hoy = (new Date(ahora).getDay() + 6) % 7;
   const hechos = diasEntrenados.filter(Boolean).length;
   const diasSemana = rutina ? rutina.dias.filter((d) => d.semana === rutina.semana_actual).length : 0;
-  const totalSemanas = rutina ? Math.max(1, ...rutina.dias.map((d) => d.semana)) : 0;
+  const totalSemanas = rutina ? semanasDelMeso(rutina.dias.map((d) => d.semana)) : 0;
 
   return (
     <>

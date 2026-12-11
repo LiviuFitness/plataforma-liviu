@@ -4,8 +4,8 @@ import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import { Logo } from "@/componentes/ui";
 import BarraInferior from "@/componentes/BarraInferior";
 import BotonSalir from "@/componentes/BotonSalir";
+import { clientesSinLeer } from "@/lib/chatSinLeer";
 import InsigniaApp from "@/componentes/InsigniaApp";
-import { hoyMadrid } from "@/lib/revisionCliente";
 
 /**
  * Armazón del panel de entrenador. Comprueba el rol en servidor:
@@ -21,35 +21,22 @@ export default async function LayoutPanel({
 
   if (!user) redirect("/login");
 
-  /* Las tres consultas a la vez: antes iban una detrás de otra y cada
+  /* Las consultas a la vez: antes iban una detrás de otra y cada
    * una era un viaje más a la base de datos en cada pantalla */
-  const [{ data: perfil }, { data: ultimos }, { count: revisionesHoy }] = await Promise.all([
+  const [{ data: perfil }, { data: ultimos }] = await Promise.all([
     supabase.from("profiles").select("rol, nombre").eq("id", user.id).maybeSingle(),
-    /* Clientes cuyo último mensaje es suyo: esperan tu respuesta */
+    /* Clientes cuyo último mensaje es suyo y aún no has abierto su chat */
     supabase
       .from("mensajes")
-      .select("cliente_id, remitente")
+      .select("id, cliente_id, remitente")
       .order("creado_en", { ascending: false })
       .limit(400),
-    /* Revisiones que tocan hoy o van atrasadas: el número de su pestaña */
-    supabase
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("rol", "cliente")
-      .eq("estado", "activo")
-      .lte("proxima_revision", hoyMadrid(new Date().getTime())),
   ]);
 
   // Los clientes tienen su propia app en /inicio
   if (perfil?.rol !== "entrenador") redirect("/inicio");
 
-  const vistos = new Set<string>();
-  let esperando = 0;
-  for (const m of ultimos ?? []) {
-    if (vistos.has(m.cliente_id as string)) continue;
-    vistos.add(m.cliente_id as string);
-    if (m.remitente === "cliente") esperando++;
-  }
+  const esperando = (await clientesSinLeer(supabase, (ultimos ?? []) as { id: string; cliente_id: string; remitente: string }[])).size;
 
   return (
     /* La barra del panel es más baja que la del cliente (68 px frente a
@@ -75,7 +62,7 @@ export default async function LayoutPanel({
       </main>
 
       <InsigniaApp n={esperando} />
-      <BarraInferior esperando={esperando} revisiones={revisionesHoy ?? 0} />
+      <BarraInferior esperando={esperando} />
     </div>
   );
 }

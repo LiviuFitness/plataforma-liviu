@@ -8,6 +8,7 @@ import EstadoVacio from "@/componentes/EstadoVacio";
 import VisorGuia from "@/componentes/VisorGuia";
 import { leerGuia, mensajeDeGuia } from "@/lib/guias";
 import { avisarMensaje } from "@/lib/avisos";
+import { claveChatVisto } from "@/lib/chatSinLeer";
 import { reducirFoto } from "@/lib/fotoChat";
 import { esVideo, extensionDe, leerTecnica, prepararVideo } from "@/lib/videoChat";
 import ReproductorVoz, { esNotaVoz } from "@/componentes/ReproductorVoz";
@@ -212,6 +213,22 @@ export default function HiloChat({
       await supabase.rpc("marcar_chat_visto");
     })();
   }, [remitentePropio]);
+
+  /* Tú, al abrir su chat: su último mensaje queda leído y sale de «Te
+   * esperan» y del número de la barra (lib/chatSinLeer). Si te escribe
+   * mientras lo tienes abierto, también cuenta como leído. */
+  const ultimoDelCliente = [...mensajesIniciales].reverse().find((m) => m.remitente === "cliente")?.id ?? null;
+  useEffect(() => {
+    if (remitentePropio !== "entrenador" || !ultimoDelCliente) return;
+    const supabase = crearClienteNavegador();
+    supabase
+      .from("tareas_hoy")
+      .upsert(
+        { clave: claveChatVisto(ultimoDelCliente), fecha: new Date().toLocaleDateString("sv-SE"), estado: "hecha" },
+        { onConflict: "clave,fecha", ignoreDuplicates: true }
+      )
+      .then(() => undefined);
+  }, [remitentePropio, ultimoDelCliente]);
 
   async function enviar(directo?: string) {
     const valor = (directo ?? texto).trim();

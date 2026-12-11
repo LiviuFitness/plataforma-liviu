@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ritmoPorDefecto } from "@/lib/revision";
 import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/lib/listosSubir";
 import { informe, semanaDelInforme, type EntradaCliente, type Informe } from "@/lib/informeSemanal";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 const DIA = 86400000;
 const enMadrid = (t: string) => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
@@ -88,7 +89,7 @@ export async function informeDeLaSemana(db: SupabaseClient, hoyISO: string): Pro
       entrenos: suyas.map((s) => enMadrid(s.fecha_inicio as string)),
       objetivoEntrenos: rutina ? dias.filter((d) => d.semana === rutina.semana_actual && !d.opcional).length : 0,
       semanaRutina: rutina ? Number(rutina.semana_actual) : null,
-      totalSemanas: Math.max(1, ...dias.map((d) => d.semana)),
+      totalSemanas: semanasDelMeso(dias.map((d) => d.semana)),
       respuestas: respuestasClave,
       textos,
       series: suyas.flatMap((s) =>
