@@ -12,6 +12,8 @@ interface Pregunta {
   texto: string;
   orden: number;
   activa: boolean;
+  /** Solo en las de alta: la ve solo quien lleva nutrición */
+  solo_nutricion?: boolean;
 }
 
 /** Gestión de preguntas de un cuestionario configurable: añadir, editar
@@ -47,7 +49,7 @@ export default function GestionPreguntas({
     const { data, error: e } = await supabase
       .from(tabla)
       .insert({ texto, orden })
-      .select("id, texto, orden, activa")
+      .select("*")
       .single();
     setGuardando(null);
     if (e || !data) {
@@ -75,6 +77,23 @@ export default function GestionPreguntas({
     setPreguntas(preguntas.map((p) => (p.id === id ? { ...p, activa } : p)));
     const supabase = crearClienteNavegador();
     await supabase.from(tabla).update({ activa }).eq("id", id);
+    router.refresh();
+  }
+
+  /* «Solo con nutrición»: quien es «Solo entrenamiento» no la ve */
+  async function alternarNutricion(id: string, valor: boolean) {
+    setError("");
+    const supabase = crearClienteNavegador();
+    const { error: e } = await supabase.from(tabla).update({ solo_nutricion: valor }).eq("id", id);
+    if (e) {
+      setError(
+        /solo_nutricion|column/i.test(e.message)
+          ? "Falta aplicar en Supabase la migración 20261213130000_cuestionario_alta_liviu.sql."
+          : "No se pudo guardar. Inténtalo de nuevo."
+      );
+      return;
+    }
+    setPreguntas(preguntas.map((p) => (p.id === id ? { ...p, solo_nutricion: valor } : p)));
     router.refresh();
   }
 
@@ -145,18 +164,29 @@ export default function GestionPreguntas({
               <ArrowDown size={12} />
             </button>
           </div>
-          <textarea
-            className="input !mb-0 flex-1"
-            rows={2}
-            defaultValue={p.texto}
-            onBlur={(e) => {
-              const texto = e.target.value.trim();
-              if (texto && texto !== p.texto) {
-                setPreguntas(preguntas.map((x) => (x.id === p.id ? { ...x, texto } : x)));
-                guardarTexto(p.id, texto);
-              }
-            }}
-          />
+          <div className="flex-1 min-w-0">
+            <textarea
+              className="input !mb-0 w-full"
+              rows={2}
+              defaultValue={p.texto}
+              onBlur={(e) => {
+                const texto = e.target.value.trim();
+                if (texto && texto !== p.texto) {
+                  setPreguntas(preguntas.map((x) => (x.id === p.id ? { ...x, texto } : x)));
+                  guardarTexto(p.id, texto);
+                }
+              }}
+            />
+            {tabla === "preguntas_alta" && (
+              <button
+                className={`chip !text-[12px] mt-1.5 ${p.solo_nutricion ? "chip-activo" : ""}`}
+                onClick={() => void alternarNutricion(p.id, !p.solo_nutricion)}
+                title="Si está marcada, quien es «Solo entrenamiento» no la ve"
+              >
+                {p.solo_nutricion ? "Solo con nutrición" : "Para todos"}
+              </button>
+            )}
+          </div>
           <div className="flex flex-col items-center gap-2 shrink-0 pt-1">
             <Switch
               checked={p.activa}

@@ -11,10 +11,13 @@ import { PESTANAS_CLIENTE } from "./navegacionCliente";
 export default function BarraCliente({
   chatSinLeer = 0,
   revisionSinLeer = false,
+  sinDieta = false,
 }: {
   /** Mensajes del entrenador sin leer (sale el número) */
   chatSinLeer?: number;
   revisionSinLeer?: boolean;
+  /** «Solo entrenamiento»: sin pestaña de dieta */
+  sinDieta?: boolean;
 }) {
   const ruta = usePathname();
   return (
@@ -27,7 +30,7 @@ export default function BarraCliente({
         paddingBottom: "calc(8px + env(safe-area-inset-bottom))",
       }}
     >
-      {PESTANAS_CLIENTE.map((p) => {
+      {PESTANAS_CLIENTE.filter((p) => !(sinDieta && p.ruta === "/mi-dieta")).map((p) => {
         const activa = ruta === p.ruta || ruta.startsWith(p.ruta + "/");
         const color = activa ? p.color : "var(--color-atenuado)";
         /* La revisión de kcal avisaba en la pestaña Progreso, que ya no

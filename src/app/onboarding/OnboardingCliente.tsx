@@ -70,9 +70,12 @@ const TOUR: Record<
 export default function OnboardingCliente({
   nombre,
   preguntasAlta,
+  soloEntreno = false,
 }: {
   nombre: string;
   preguntasAlta: PreguntaAlta[];
+  /** «Solo entrenamiento»: el tour se salta la dieta */
+  soloEntreno?: boolean;
 }) {
   const router = useRouter();
   const [paso, setPaso] = useState(0);
@@ -89,9 +92,9 @@ export default function OnboardingCliente({
     () => [
       ...PASOS_FIJOS,
       ...preguntasAlta.map((p) => `${PREFIJO_ALTA}${p.id}`),
-      ...PASOS_TOUR,
+      ...PASOS_TOUR.filter((p) => !(soloEntreno && p === "tour-dieta")),
     ],
-    [preguntasAlta]
+    [preguntasAlta, soloEntreno]
   );
 
   const clave = pasos[paso];

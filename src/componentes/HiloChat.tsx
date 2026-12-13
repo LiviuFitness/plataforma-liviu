@@ -447,12 +447,12 @@ export default function HiloChat({
                 className="chip !text-[12.5px] !text-texto-2 flex items-center gap-1 max-w-full"
                 onClick={() => {
                   /* Al cuadro, no enviada: se puede retocar antes */
-                  setTexto(r);
+                  setTexto(r.replace(/\{nombre\}/gi, nombreOtro.split(" ")[0]));
                   cuadroRef.current?.focus();
                 }}
               >
                 <Zap size={12} className="text-acento shrink-0" />
-                <span className="min-w-0 break-words text-left">{r}</span>
+                <span className="min-w-0 break-words text-left">{r.replace(/\{nombre\}/gi, nombreOtro.split(" ")[0])}</span>
               </button>
             ))}
           </div>

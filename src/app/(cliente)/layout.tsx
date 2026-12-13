@@ -8,6 +8,7 @@ import BarraCliente from "@/componentes/BarraCliente";
 import BarraLateralCliente from "@/componentes/BarraLateralCliente";
 import BotonSalir from "@/componentes/BotonSalir";
 import InsigniaApp from "@/componentes/InsigniaApp";
+import { esSoloEntreno } from "@/lib/soloEntreno";
 
 /** Armazón de la app del cliente (móvil primero). */
 export default async function LayoutCliente({
@@ -47,7 +48,7 @@ export default async function LayoutCliente({
     );
   }
 
-  const [{ count: mensajesSinLeer }, { count: revisionesSinLeer }] = await Promise.all([
+  const [{ count: mensajesSinLeer }, { count: revisionesSinLeer }, soloEntreno] = await Promise.all([
     supabase
       .from("mensajes")
       .select("id", { count: "exact", head: true })
@@ -59,6 +60,7 @@ export default async function LayoutCliente({
       .select("id", { count: "exact", head: true })
       .eq("cliente_id", user.id)
       .gt("creado_en", perfil?.revisiones_visto_en ?? "1970-01-01"),
+    esSoloEntreno(supabase, user.id),
   ]);
 
   const hayChatSinLeer = (mensajesSinLeer ?? 0) > 0;
@@ -66,7 +68,7 @@ export default async function LayoutCliente({
 
   return (
     <div className="w-full min-h-screen md:flex">
-      <BarraLateralCliente chatSinLeer={hayChatSinLeer} revisionSinLeer={hayRevisionSinLeer} />
+      <BarraLateralCliente chatSinLeer={hayChatSinLeer} revisionSinLeer={hayRevisionSinLeer} sinDieta={soloEntreno} />
 
       <div className="max-w-[480px] md:max-w-[640px] w-full mx-auto md:flex-1 relative min-h-screen">
         {/* Perfil salió de la barra inferior al bajarla a cuatro
@@ -90,7 +92,7 @@ export default async function LayoutCliente({
         </main>
 
         <InsigniaApp n={mensajesSinLeer ?? 0} />
-        <BarraCliente chatSinLeer={mensajesSinLeer ?? 0} revisionSinLeer={hayRevisionSinLeer} />
+        <BarraCliente chatSinLeer={mensajesSinLeer ?? 0} revisionSinLeer={hayRevisionSinLeer} sinDieta={soloEntreno} />
       </div>
     </div>
   );

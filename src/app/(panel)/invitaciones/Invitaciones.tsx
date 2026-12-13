@@ -38,6 +38,7 @@ export default function Invitaciones({
   const [email, setEmail] = useState("");
   const [objetivo, setObjetivo] = useState(OBJETIVOS[0]);
   const [plan, setPlan] = useState<"mensual" | "trimestral">("mensual");
+  const [soloEntreno, setSoloEntreno] = useState(false);
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
   const [recienCreada, setRecienCreada] = useState<string | null>(null);
@@ -72,16 +73,21 @@ export default function Invitaciones({
     const supabase = crearClienteNavegador();
     const { data, error } = await supabase
       .from("invitaciones")
-      .insert({ nombre: nombre.trim(), email: limpio, objetivo, plan })
+      .insert({ nombre: nombre.trim(), email: limpio, objetivo, plan, ...(soloEntreno ? { solo_entreno: true } : {}) })
       .select("id")
       .single();
     setCargando(false);
     if (error || !data) {
-      setError("No se pudo crear la invitación. Inténtalo de nuevo.");
+      setError(
+        soloEntreno && /solo_entreno/i.test(error?.message ?? "")
+          ? "Para «Solo entrenamiento» falta aplicar en Supabase la migración 20261213120000_solo_entreno.sql."
+          : "No se pudo crear la invitación. Inténtalo de nuevo."
+      );
       return;
     }
     setNombre("");
     setEmail("");
+    setSoloEntreno(false);
     setRecienCreada(data.id);
     router.refresh();
   }
@@ -194,6 +200,13 @@ export default function Invitaciones({
             <option value="trimestral">Plan trimestral</option>
           </select>
         </div>
+        <label className="flex items-start gap-2.5 mb-3 text-[14px] cursor-pointer">
+          <input type="checkbox" className="mt-[3px]" checked={soloEntreno} onChange={(e) => setSoloEntreno(e.target.checked)} />
+          <span>
+            Solo entrenamiento
+            <span className="block text-atenuado text-[12.5px]">Sin nutrición: no verá nada de dieta en su app</span>
+          </span>
+        </label>
         {error && <div className="text-peligro text-[13.5px] mb-3 flex items-start gap-1.5"><AlertCircle size={14} className="shrink-0 mt-[3px]" /><span className="min-w-0">{error}</span></div>}
         <button className="cta !mb-2" type="submit" disabled={cargando}>
           {cargando ? "Creando…" : "Crear invitación"}
@@ -247,6 +260,7 @@ export default function Invitaciones({
                         ? `Enlace caducado hace ${Math.abs(dias)} ${Math.abs(dias) === 1 ? "día" : "días"}`
                         : `Caduca en ${dias} ${dias === 1 ? "día" : "días"}`}
                       {inv.plan ? ` · plan ${inv.plan}` : ""}
+                      {(inv as Invitacion & { solo_entreno?: boolean }).solo_entreno ? " · solo entreno" : ""}
                     </div>
                   </div>
                   <button

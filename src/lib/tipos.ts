@@ -193,6 +193,9 @@ export interface PreguntaAlta {
   texto: string;
   orden: number;
   activa: boolean;
+  /** Solo para clientes con nutrición: «Solo entrenamiento» no la ve
+   * (falta si no se ha aplicado la migración del 13-dic) */
+  solo_nutricion?: boolean;
 }
 
 /** Respuesta del cliente a una pregunta de alta. */

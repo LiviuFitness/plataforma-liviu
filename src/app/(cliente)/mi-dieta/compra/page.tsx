@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { esSoloEntreno } from "@/lib/soloEntreno";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import { SELECT_DIETA_COMPLETA, type ComidaEstructurada } from "@/lib/dietas";
 import type { Dieta } from "@/lib/tipos";
@@ -22,6 +23,8 @@ export default async function PaginaCompra() {
   const supabase = await crearClienteServidor();
   const user = await obtenerUsuario();
   if (!user) redirect("/login");
+  /* «Solo entrenamiento»: no tiene dieta */
+  if (await esSoloEntreno(supabase, user.id)) redirect("/inicio");
 
   const [{ data: filaEntreno }, { data: filaDescanso }, { data: rutina }] =
     await Promise.all([

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import OnboardingCliente from "./OnboardingCliente";
+import { esSoloEntreno } from "@/lib/soloEntreno";
 import type { PreguntaAlta } from "@/lib/tipos";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,8 @@ export default async function PaginaOnboarding() {
       .maybeSingle(),
     supabase
       .from("preguntas_alta")
-      .select("id, texto, orden, activa")
+      /* "*": solo_nutricion puede no existir aún (migración del 13-dic) */
+      .select("*")
       .eq("activa", true)
       .order("orden"),
   ]);
@@ -49,10 +51,17 @@ export default async function PaginaOnboarding() {
   const haceUnMes = fechaHaceDias(30);
   const antiguo = (entrenos ?? 0) > 0 || (!!perfil.fecha_alta && String(perfil.fecha_alta).slice(0, 10) < haceUnMes);
 
+  const soloEntreno = await esSoloEntreno(supabase, user.id);
+
   return (
     <OnboardingCliente
       nombre={perfil.nombre}
-      preguntasAlta={antiguo ? [] : ((preguntasAlta ?? []) as PreguntaAlta[])}
+      soloEntreno={soloEntreno}
+      preguntasAlta={
+        antiguo
+          ? []
+          : ((preguntasAlta ?? []) as PreguntaAlta[]).filter((p) => !(soloEntreno && p.solo_nutricion))
+      }
     />
   );
 }

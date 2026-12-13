@@ -40,6 +40,11 @@ export function calcularSugerencias(d: {
   comidas?: Map<string, string[]>;
   /** Fechas de pesajes recientes. */
   pesajes?: Map<string, string[]>;
+  /** Fechas de sesión de las 4 últimas semanas, completas (para ver si
+   * entrena menos que antes aunque no haya dejado de entrenar). */
+  sesiones28?: Map<string, string[]>;
+  /** Mensajes recientes de cada chat, del más nuevo al más viejo. */
+  chat?: Map<string, { deCliente: boolean; t: number }[]>;
 }): Sugerencia[] {
   const res: Sugerencia[] = [];
   const escritoDesde = (id: string, t: number) => (d.ultimoMensajeTuyo.get(id) ?? 0) >= t;
@@ -98,7 +103,43 @@ export function calcularSugerencias(d: {
       claves.push(`p${ultimoPeso}`);
       desde = Math.max(desde, new Date(ultimoPeso + "T12:00:00").getTime() + 7 * DIA);
     }
-    if (motivos.length > 0 && !escritoDesde(c.id, desde)) {
+    /* Entrena menos: las 2 últimas semanas, la mitad o menos que las 2
+     * anteriores (y aún entrena: si lo ha dejado, ya sale arriba) */
+    const obj28 = d.objetivo.get(c.id) ?? 0;
+    const f28 = d.sesiones28?.get(c.id) ?? [];
+    if (obj28 > 0 && motivos.length === 0) {
+      const t14 = d.ahora - 14 * DIA;
+      const t28 = d.ahora - 28 * DIA;
+      const dias = (desdeT: number, hastaT: number) =>
+        new Set(f28.filter((f) => { const t = new Date(f).getTime(); return t >= desdeT && t < hastaT; }).map((f) => f.slice(0, 10))).size;
+      const recientes = dias(t14, d.ahora + DIA);
+      const antes = dias(t28, t14);
+      if (antes >= Math.max(3, Math.round(obj28 * 2 * 0.75)) && recientes * 2 <= antes) {
+        motivos.push(`entrena menos: ${recientes} ${recientes === 1 ? "entreno" : "entrenos"} en 2 semanas (antes ${antes})`);
+        claves.push(`m${d.lunes.toLocaleDateString("sv-SE")}`);
+        desde = Math.max(desde, d.lunes.getTime());
+      }
+    }
+    /* No contesta: 2 o más mensajes tuyos seguidos, el primero de hace
+     * más de 4 días, sin respuesta. Escribirle otra vez no lo quita:
+     * se quita cuando contesta (o al descartarla) */
+    let noContesta = false;
+    const chat = d.chat?.get(c.id) ?? [];
+    const sinRespuesta: number[] = [];
+    for (const m of chat) {
+      if (m.deCliente) break;
+      sinRespuesta.push(m.t);
+    }
+    if (sinRespuesta.length >= 2 && chat.some((m) => m.deCliente)) {
+      const primero = Math.min(...sinRespuesta);
+      const dias = Math.floor((d.ahora - primero) / DIA);
+      if (dias >= 4 && dias <= 21) {
+        motivos.push(`no contesta a tus ${sinRespuesta.length} últimos mensajes (desde hace ${dias} días)`);
+        claves.push(`n${new Date(primero).toLocaleDateString("sv-SE")}`);
+        noContesta = true;
+      }
+    }
+    if (motivos.length > 0 && (noContesta || !escritoDesde(c.id, desde))) {
       const motivo = motivos.join(" · ");
       res.push({
         clave: `inactivo:${c.id}:${claves.join("-")}`,
@@ -106,7 +147,10 @@ export function calcularSugerencias(d: {
         clienteId: c.id,
         nombre: c.nombre,
         motivo: motivo.charAt(0).toUpperCase() + motivo.slice(1),
-        texto: `Hola ${pila(c.nombre)}, ¿todo bien? Hace unos días que no te veo por la app. Si necesitas que ajustemos algo, dímelo 🙌`,
+        texto:
+          noContesta && motivos.length === 1
+            ? `Hola ${pila(c.nombre)}, ¿cómo vas? Sin prisa: cuando puedas, cuéntame qué tal la semana y si hay algo que te cueste 🙌`
+            : `Hola ${pila(c.nombre)}, ¿todo bien? Hace unos días que no te veo por la app. Si necesitas que ajustemos algo, dímelo 🙌`,
       });
     }
 

@@ -584,6 +584,15 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
     lunesPasado,
     comidas: agrupar((comidasRecientes ?? []) as { cliente_id: string; fecha: string }[]),
     pesajes: agrupar((medidas ?? []) as { cliente_id: string; fecha: string }[]),
+    sesiones28: agrupar(
+      ((sesionesSeries ?? []) as { cliente_id: string; fecha_inicio: string }[]).map((x) => ({ cliente_id: x.cliente_id, fecha: x.fecha_inicio }))
+    ),
+    chat: (mensajes ?? []).reduce((m, x) => {
+      const id = x.cliente_id as string;
+      if (!m.has(id)) m.set(id, []);
+      m.get(id)!.push({ deCliente: x.remitente === "cliente", t: new Date(x.creado_en as string).getTime() });
+      return m;
+    }, new Map<string, { deCliente: boolean; t: number }[]>()),
   });
   const enfrian = sugerencias.filter((s) => s.tipo === "inactivo");
   const alegrias = sugerencias.filter((s) => s.tipo !== "inactivo");

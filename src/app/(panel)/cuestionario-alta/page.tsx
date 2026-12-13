@@ -15,7 +15,7 @@ export default async function PaginaCuestionarioAlta() {
 
   const { data: preguntas } = await supabase
     .from("preguntas_alta")
-    .select("id, texto, orden, activa")
+    .select("*")
     .order("orden");
 
   return (
@@ -25,7 +25,7 @@ export default async function PaginaCuestionarioAlta() {
       tabla="preguntas_alta"
       titulo="Cuestionario de alta"
       subtitulo="lo que le preguntas a un cliente nuevo al empezar"
-      notaPie="Solo las preguntas activas se muestran. El cliente las responde una sola vez, al final del onboarding, antes de entrar por primera vez a la app."
+      notaPie="Solo las preguntas activas se muestran. El cliente las responde una sola vez, al final del onboarding, antes de entrar por primera vez a la app. Las marcadas «Solo con nutrición» no las ve quien es «Solo entrenamiento»."
       preguntas={(preguntas ?? []) as PreguntaAlta[]}
     />
     </>

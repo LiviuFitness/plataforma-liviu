@@ -145,7 +145,7 @@ export default function GestionRespuestas({
       <div className="flex gap-2 py-3">
         <input
           className="input !mb-0 flex-1 min-w-0"
-          placeholder="Nueva respuesta rápida…"
+          placeholder="Nueva respuesta rápida… ({nombre} pone su nombre)"
           value={nueva}
           onChange={(e) => setNueva(e.target.value)}
           onKeyDown={(e) => {

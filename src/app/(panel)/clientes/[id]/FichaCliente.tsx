@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ChevronRight, Eye, FileText, MessageCircle, Send } from "lucide-react";
 import TelefonoCliente from "./TelefonoCliente";
+import SoloEntreno from "./SoloEntreno";
 import HojaMensaje from "@/componentes/HojaMensaje";
 import type { DatosMensaje, MensajeGuardado } from "@/lib/mensajesGuardados";
 import { AnilloAdherencia, Avatar } from "@/componentes/ui";
@@ -472,6 +473,7 @@ export default function FichaCliente({
 
       {vista === "dieta" && (
         <>
+          <SoloEntreno clienteId={perfil.id} inicial={!!(perfil as Perfil & { solo_entreno?: boolean }).solo_entreno} />
           <DietasTurnoFicha
             clienteId={perfil.id}
             dieta={dieta}

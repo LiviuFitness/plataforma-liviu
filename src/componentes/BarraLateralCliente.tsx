@@ -11,9 +11,12 @@ import { PESTANAS_CLIENTE, PESTANAS_SECUNDARIAS } from "./navegacionCliente";
 export default function BarraLateralCliente({
   chatSinLeer = false,
   revisionSinLeer = false,
+  sinDieta = false,
 }: {
   chatSinLeer?: boolean;
   revisionSinLeer?: boolean;
+  /** «Solo entrenamiento»: sin pestaña de dieta */
+  sinDieta?: boolean;
 }) {
   const ruta = usePathname();
   return (
@@ -22,7 +25,7 @@ export default function BarraLateralCliente({
         <Logo tamano={34} />
       </div>
       <nav className="flex flex-col gap-1 flex-1">
-        {[...PESTANAS_CLIENTE, ...PESTANAS_SECUNDARIAS].map((p) => {
+        {[...PESTANAS_CLIENTE, ...PESTANAS_SECUNDARIAS].filter((p) => !(sinDieta && p.ruta === "/mi-dieta")).map((p) => {
           const activa = ruta === p.ruta || ruta.startsWith(p.ruta + "/");
           return (
             <Link
