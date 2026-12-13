@@ -16,6 +16,8 @@ import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/l
 import { hoyMadrid } from "@/lib/revisionCliente";
 import { informe as calcularInforme, semanaDelInforme, type EntradaCliente } from "@/lib/informeSemanal";
 import { semanasDelMeso } from "@/lib/semanasMeso";
+import { cargarResumenClientes } from "@/lib/resumenClientes";
+import ResumenClientes from "./ResumenClientes";
 export const dynamic = "force-dynamic";
 
 const DIA = 86400000;
@@ -32,7 +34,11 @@ export default async function PaginaRevision({ searchParams }: { searchParams: P
   const hoyISO = hoyMadrid(ahora);
   /* Por defecto, la revisión del sábado por bloques; la ronda cliente a
    * cliente (con el informe) sigue en ?vista=ronda */
-  if ((await searchParams).vista !== "ronda") {
+  const vista = (await searchParams).vista;
+  if (vista === "clientes") {
+    return <ResumenClientes datos={await cargarResumenClientes(supabase, hoyISO)} />;
+  }
+  if (vista !== "ronda") {
     return <RevisionSabado datos={await cargarRevisionSabado(supabase, hoyISO, ahora)} />;
   }
   const lunes = lunesDe(hoyISO);

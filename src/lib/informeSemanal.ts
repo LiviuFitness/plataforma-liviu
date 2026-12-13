@@ -28,6 +28,33 @@ export interface SuSemana {
   sube: string[];
   estanca: string[];
   conto: string[];
+  /** Objetivo de variación semanal (%) y cómo va respecto a él */
+  ritmo: number;
+  estadoRitmo: EstadoRitmo | null;
+  /** Semanas seguidas sin avanzar hacia el objetivo */
+  sinAvanzar: number;
+  /** Ha contestado el formulario de esa semana */
+  contesto: boolean;
+}
+
+/** Cómo va la media de peso frente al ritmo que tiene marcado. */
+export type EstadoRitmo = "en-ritmo" | "rapido" | "lento" | "estancado" | "al-reves";
+
+export function estadoDelRitmo(v: number, ritmo: number, sinAvanzar: number): EstadoRitmo {
+  if (sinAvanzar >= 2) return "estancado";
+  if (ritmo < 0) {
+    if (v > 0.1) return "al-reves";
+    if (v < ritmo - 0.5) return "rapido";
+    if (v > ritmo / 2) return "lento";
+    return "en-ritmo";
+  }
+  if (ritmo > 0) {
+    if (v < -0.1) return "al-reves";
+    if (v > ritmo + 0.5) return "rapido";
+    if (v < ritmo / 2) return "lento";
+    return "en-ritmo";
+  }
+  return Math.abs(v) > 0.6 ? "al-reves" : "en-ritmo";
 }
 
 export interface Informe {
@@ -55,6 +82,8 @@ export interface EntradaCliente {
   respuestas: Record<string, string>;
   /** Respuestas de texto de la semana, con su pregunta corta */
   textos: { titulo: string; respuesta: string }[];
+  /** Si ha contestado cualquier pregunta del formulario de la semana */
+  contesto?: boolean;
   series: { fecha: string; ejercicioId: string; kg: number; reps: number }[];
   nombresEjercicio: Map<string, string>;
 }
@@ -236,6 +265,10 @@ export function suSemana(c: EntradaCliente, lunes: string, hoy: string): { seman
       sube,
       estanca,
       conto,
+      ritmo: c.ritmo,
+      estadoRitmo: esta && esta.variacionPct !== null ? estadoDelRitmo(esta.variacionPct, c.ritmo, sinAvanzar) : null,
+      sinAvanzar,
+      contesto: c.contesto ?? (Object.keys(c.respuestas).length > 0 || c.textos.length > 0),
     },
     avisos,
   };

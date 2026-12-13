@@ -6,6 +6,7 @@ import { Check, ChevronRight, MessageCircle } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import HojaMensaje from "@/componentes/HojaMensaje";
 import type { BloqueSabado, DatosSabado } from "@/lib/revisionSabado";
+import PestanasRevision from "./PestanasRevision";
 
 const ETIQUETA: Record<BloqueSabado, { texto: string; color: string }> = {
   dieta: { texto: "DIETA", color: "var(--color-dorado)" },
@@ -141,6 +142,7 @@ export default function RevisionSabado({ datos }: { datos: DatosSabado }) {
         Sábado {diaMes(datos.sabado)} · semana del {Number(datos.lunes.slice(8, 10))} al {diaMes(datos.domingo)}
       </div>
       <h1 className="h1 !mt-1">Revisión semanal</h1>
+      <PestanasRevision activa="bloques" />
       <p className="text-atenuado text-[13.5px] leading-snug mb-3">
         Como tu documento de REVISIONES SEMANALES: todo junto, por bloques. Lo cierras y hasta el sábado que viene.
       </p>
