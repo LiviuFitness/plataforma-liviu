@@ -216,7 +216,9 @@ export default function HiloChat({
 
   /* Tú, al abrir su chat: su último mensaje queda leído y sale de «Te
    * esperan» y del número de la barra (lib/chatSinLeer). Si te escribe
-   * mientras lo tienes abierto, también cuenta como leído. */
+   * mientras lo tienes abierto, también cuenta como leído.
+   * El número de la barra lo pinta el layout del panel, que no se vuelve
+   * a pedir al navegar: se refresca en cuanto queda apuntado. */
   const ultimoDelCliente = [...mensajesIniciales].reverse().find((m) => m.remitente === "cliente")?.id ?? null;
   useEffect(() => {
     if (remitentePropio !== "entrenador" || !ultimoDelCliente) return;
@@ -227,8 +229,10 @@ export default function HiloChat({
         { clave: claveChatVisto(ultimoDelCliente), fecha: new Date().toLocaleDateString("sv-SE"), estado: "hecha" },
         { onConflict: "clave,fecha", ignoreDuplicates: true }
       )
-      .then(() => undefined);
-  }, [remitentePropio, ultimoDelCliente]);
+      .then(({ error }) => {
+        if (!error) router.refresh();
+      });
+  }, [remitentePropio, ultimoDelCliente, router]);
 
   async function enviar(directo?: string) {
     const valor = (directo ?? texto).trim();
