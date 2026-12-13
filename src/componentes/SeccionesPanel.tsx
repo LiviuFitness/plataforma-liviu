@@ -21,6 +21,7 @@ const GRUPOS = {
     { href: "/clientes", etiqueta: "Clientes", contador: null },
     { href: "/invitaciones", etiqueta: "Invitaciones", contador: "invitaciones" },
     { href: "/leads", etiqueta: "Leads", contador: "leads" },
+    { href: "/testimonios", etiqueta: "Testimonios", contador: null },
   ],
   biblioteca: [
     { href: "/plantillas", etiqueta: "Plantillas", contador: null },

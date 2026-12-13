@@ -22,7 +22,16 @@ function Cifra({ Icono, titulo, valor, pie }: { Icono: typeof Scale; titulo: str
 }
 
 /** El meso en una pantalla: lo que ha conseguido en estas semanas. */
-export default function InformeMesoVista({ informe: i, siguiente }: { informe: InformeMeso; siguiente: string | null }) {
+export default function InformeMesoVista({
+  informe: i,
+  siguiente,
+  opinion = null,
+}: {
+  informe: InformeMeso;
+  siguiente: string | null;
+  /** Tarjeta para opinar del meso (solo si fue bien y no ha opinado) */
+  opinion?: React.ReactNode;
+}) {
   const [copiado, setCopiado] = useState(false);
   const adherencia = i.entrenosPautados > 0 ? Math.round((i.entrenos / i.entrenosPautados) * 100) : null;
 
@@ -101,6 +110,8 @@ export default function InformeMesoVista({ informe: i, siguiente }: { informe: I
           </div>
         </>
       )}
+
+      {opinion}
 
       <Link href="/mi-progreso" className="chip w-full !flex items-center justify-center mb-2">
         Ver tus fotos y tu gráfica de peso

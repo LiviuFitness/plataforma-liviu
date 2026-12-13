@@ -37,6 +37,7 @@ const PANTALLAS: { titulo: string; href: string; palabras: string }[] = [
   { titulo: "Alimentos", href: "/alimentos", palabras: "alimentos comida catalogo" },
   { titulo: "Estadísticas", href: "/estadisticas", palabras: "estadisticas negocio numeros ingresos" },
   { titulo: "Leads", href: "/leads", palabras: "leads interesados contactos" },
+  { titulo: "Testimonios", href: "/testimonios", palabras: "testimonios opiniones resenas estrellas valoraciones" },
   { titulo: "Invitaciones", href: "/invitaciones", palabras: "invitaciones invitar alta acceso" },
   { titulo: "Guías", href: "/guias", palabras: "guias documentos pdf" },
   { titulo: "Ajustes", href: "/ajustes", palabras: "ajustes configuracion mensajes guardados" },

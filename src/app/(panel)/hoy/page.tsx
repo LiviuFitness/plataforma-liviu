@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   CalendarCheck,
   ChevronRight,
+  Star,
   Wallet,
   TrendingDown,
   TrendingUp,
@@ -687,6 +688,19 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
     })
     .reverse();
 
+  /* ---------- Opiniones nuevas (testimonios sin ver) ----------
+   * Sin la tabla todavía, la consulta falla y no sale nada. */
+  const { data: opinionesNuevas } = await supabase
+    .from("testimonios")
+    .select("id, cliente_id, estrellas")
+    .is("visto_en", null)
+    .limit(50);
+  const nOpiniones = (opinionesNuevas ?? []).length;
+  const opinionesBajas = (opinionesNuevas ?? [])
+    .filter((o) => Number(o.estrellas) <= 3)
+    .map((o) => nombreDe.get(o.cliente_id as string))
+    .filter(Boolean) as string[];
+
   /* ---------- Carpetas ---------- */
   const diasSinEntrenar = new Map<string, number>();
   for (const c of listaClientes) {
@@ -804,7 +818,27 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
         <>
           <VistaPendiente
             teEsperan={teEsperan}
-            tecnica={<TecnicaPorRevisar videos={videosTecnica} fotos={Object.fromEntries(fotoDe)} hoy={hoyIso} />}
+            tecnica={
+              <>
+                <TecnicaPorRevisar videos={videosTecnica} fotos={Object.fromEntries(fotoDe)} hoy={hoyIso} />
+                {nOpiniones > 0 && (
+                  <Link href="/testimonios" className="superficie px-4 py-3 mb-5 flex items-center gap-3">
+                    <Star size={18} className="text-dorado shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-[14.5px]">
+                        {nOpiniones === 1 ? "1 opinión nueva" : `${nOpiniones} opiniones nuevas`}
+                      </div>
+                      {opinionesBajas.length > 0 && (
+                        <div className="text-aviso text-[12.5px] leading-snug break-words">
+                          Puntuación baja de {opinionesBajas.join(", ")}: escríbele
+                        </div>
+                      )}
+                    </div>
+                    <ChevronRight size={16} className="text-atenuado shrink-0" />
+                  </Link>
+                )}
+              </>
+            }
             carpetas={[...carpetas]}
             abierta={abierta?.clave ?? null}
             mesosYa={mesosYa}

@@ -116,3 +116,23 @@ export function textoCompartirInforme(i: InformeMeso): string {
   }
   return t.join("\n");
 }
+
+/** ¿Fue un buen meso? Para pedir la opinión solo cuando hay algo que
+ * celebrar: mejoró en la mitad o más de lo medido, o entrenó el 75 % o
+ * más de lo pautado. */
+export function mesoFueBien(i: InformeMeso): boolean {
+  const fuerza = i.medidos > 0 && i.mejoraron * 2 >= i.medidos;
+  const constancia = i.entrenosPautados > 0 && i.entrenos / i.entrenosPautados >= 0.75;
+  return fuerza || constancia;
+}
+
+/** «Mesociclo 4 · −4,1 kg · +13 % press banca»: lo que acompaña a la opinión */
+export function resumenInforme(i: InformeMeso): string {
+  const partes = [i.nombre];
+  if (i.peso) {
+    const d = Math.round((i.peso.fin - i.peso.inicio) * 10) / 10;
+    if (d !== 0) partes.push(`${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString("es-ES")} kg`);
+  }
+  if (i.fuerza[0]) partes.push(`+${i.fuerza[0].pct} % ${i.fuerza[0].nombre.toLowerCase()}`);
+  return partes.join(" · ");
+}

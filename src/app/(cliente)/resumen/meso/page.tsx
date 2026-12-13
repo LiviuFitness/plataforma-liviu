@@ -1,9 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import { aRutinaUI, SELECT_RUTINA_COMPLETA, type FilaRutina } from "@/lib/rutinas";
-import { calcularInformeMeso, type MedidaInforme } from "@/lib/informeMeso";
+import { calcularInformeMeso, mesoFueBien, resumenInforme, type MedidaInforme } from "@/lib/informeMeso";
 import type { SesionComparar } from "@/lib/comparaMeso";
 import InformeMesoVista from "./InformeMesoVista";
+import TarjetaOpinion from "./TarjetaOpinion";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function PaginaInformeMeso({
   if (!fila) notFound();
   const rutina = aRutinaUI(fila as unknown as FilaRutina);
 
-  const [{ data: sesiones }, { data: medidas }, { data: siguiente }] = await Promise.all([
+  const [{ data: sesiones }, { data: medidas }, { data: siguiente }, { data: perfil }, opinion] = await Promise.all([
     supabase
       .from("sesiones")
       .select("id, fecha_inicio, dia_id, series_realizadas ( ejercicio_id, kg, reps, completada, tipo )")
@@ -49,6 +50,10 @@ export default async function PaginaInformeMeso({
       .neq("id", rutina.id)
       .limit(1)
       .maybeSingle(),
+    supabase.from("profiles").select("nombre").eq("id", user.id).maybeSingle(),
+    /* ¿Ya opinó de este meso? (sin la tabla de testimonios aún, error:
+     * entonces no se pide nada) */
+    supabase.from("testimonios").select("id").eq("cliente_id", user.id).eq("rutina_id", rutina.id).limit(1),
   ]);
 
   const nombreDe = new Map(rutina.dias.flatMap((d) => d.ejercicios.map((e) => [e.ejercicio_id, e.nombre] as const)));
@@ -61,5 +66,27 @@ export default async function PaginaInformeMeso({
     nombreDe
   );
 
-  return <InformeMesoVista informe={informe} siguiente={siguiente ? (siguiente.nombre as string) : null} />;
+  /* Opinión: solo si el meso fue bien, ya está en su última semana o
+   * terminado, y aún no ha opinado de él */
+  const terminado = rutina.semana_actual >= informe.semanas || !!siguiente || r !== undefined;
+  const pedirOpinion =
+    !opinion.error && (opinion.data ?? []).length === 0 && terminado && mesoFueBien(informe);
+
+  return (
+    <InformeMesoVista
+      informe={informe}
+      siguiente={siguiente ? (siguiente.nombre as string) : null}
+      opinion={
+        pedirOpinion ? (
+          <TarjetaOpinion
+            clienteId={user.id}
+            rutinaId={rutina.id}
+            nombre={(perfil?.nombre as string | undefined) ?? ""}
+            semanas={informe.semanas}
+            resumen={resumenInforme(informe)}
+          />
+        ) : null
+      }
+    />
+  );
 }
