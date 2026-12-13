@@ -25,12 +25,6 @@ type Filtro = "todos" | "formulario" | "ritmo" | "entrenos";
 
 const fueraDeRitmo = (f: FilaResumen) => !!f.semana.estadoRitmo && f.semana.estadoRitmo !== "en-ritmo";
 const pocosEntrenos = (f: FilaResumen) => f.semana.objetivoEntrenos > 0 && f.semana.entrenos < f.semana.objetivoEntrenos;
-/* Los que más piden que los mires, arriba */
-const atencion = (f: FilaResumen) =>
-  (f.semana.contesto ? 0 : 2) +
-  (f.semana.estadoRitmo === "al-reves" ? 3 : fueraDeRitmo(f) ? 2 : 0) +
-  (f.semana.objetivoEntrenos > 0 && f.semana.entrenos <= f.semana.objetivoEntrenos / 2 ? 2 : pocosEntrenos(f) ? 1 : 0) +
-  (f.semana.diasConPeso === 0 ? 1 : 0);
 
 function Dato({ titulo, children, sub, color }: { titulo: string; children: React.ReactNode; sub?: React.ReactNode; color?: string }) {
   return (
@@ -169,7 +163,8 @@ export default function ResumenClientes({ datos }: { datos: DatosResumen }) {
   const [abierta, setAbierta] = useState<string | null>(null);
 
   const ordenadas = useMemo(
-    () => [...datos.filas].sort((a, b) => atencion(b) - atencion(a) || a.nombre.localeCompare(b.nombre, "es")),
+    /* Por orden alfabético, como su lista de clientes */
+    () => [...datos.filas].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })),
     [datos.filas]
   );
   const cuenta = {
