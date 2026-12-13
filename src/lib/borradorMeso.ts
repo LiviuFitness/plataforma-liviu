@@ -56,6 +56,30 @@ export async function guardarCuenta(supabase: SupabaseClient, clienteId: string,
   return !error;
 }
 
+/**
+ * ¿Lo ve el cliente? null = no se sabe (sin borrador en la cuenta o la
+ * migración del 13-dic sin aplicar).
+ */
+export async function leerVisible(supabase: SupabaseClient, clienteId: string): Promise<boolean | null> {
+  const { data, error } = await supabase.from("borradores_meso").select("visible_cliente").eq("cliente_id", clienteId).maybeSingle();
+  if (error || !data) return null;
+  return data.visible_cliente === true;
+}
+
+/** Enseñar u ocultar el borrador al cliente. "sin-columna": falta la migración. */
+export async function cambiarVisible(
+  supabase: SupabaseClient,
+  clienteId: string,
+  b: BorradorMeso,
+  visible: boolean
+): Promise<"ok" | "sin-columna" | "error"> {
+  const { error } = await supabase
+    .from("borradores_meso")
+    .upsert({ cliente_id: clienteId, datos: b, actualizado_en: b.guardado, visible_cliente: visible }, { onConflict: "cliente_id" });
+  if (!error) return "ok";
+  return /visible_cliente/.test(error.message ?? "") ? "sin-columna" : "error";
+}
+
 export async function borrarBorrador(supabase: SupabaseClient, clienteId: string) {
   try {
     localStorage.removeItem(claveLocal(clienteId));

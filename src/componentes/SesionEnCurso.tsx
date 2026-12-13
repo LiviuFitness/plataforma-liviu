@@ -52,8 +52,12 @@ import {
   X,
   Zap, AlertCircle, Flame,
   Watch,
+  TrendingUp,
 } from "lucide-react";
 import type { AlternativaSesion } from "@/lib/alternativasSesion";
+
+/** 82.5 → "82,5" · 80 → "80" */
+const fmtKg = (kg: number) => kg.toLocaleString("es-ES", { maximumFractionDigits: 2 });
 import type { VezEjercicio } from "@/lib/historialEjercicio";
 import { admiteExpres, duracionEstimada, versionExpres } from "@/lib/expres";
 import { encolar, subirSesion, type SesionParaSubir } from "@/lib/subirSesion";
@@ -103,6 +107,12 @@ export interface EjercicioSesion {
   /** Cambiado hoy por otro: se guarda en sus series y no cuenta como
    * marca del ejercicio pautado. */
   sustituto?: { id: string; nombreOriginal: string } | null;
+  /** «Hoy toca subir»: llegó al tope del rango con el peso pautado en
+   * sus dos últimas veces (doble progresión). */
+  subirHoy?: { kgActual: number; kgNuevo: number; detalle: string } | null;
+  /** Aproximación sugerida hasta el peso de la primera serie efectiva
+   * (solo si el entrenador no ha pautado series de calentamiento). */
+  rampa?: { kg: number; reps: number }[] | null;
 }
 
 interface EjercicioConIndice extends EjercicioSesion {
@@ -1389,6 +1399,27 @@ export default function SesionEnCurso({
           </div>
         </section>
 
+        {ejerciciosIniciales.some((e) => e.subirHoy) && (
+          <section className="tarjeta" style={{ borderColor: "color-mix(in srgb, var(--color-verde) 40%, transparent)" }}>
+            <div className="titulo-tarjeta flex items-center gap-1.5" style={{ color: "var(--color-verde)" }}>
+              <TrendingUp size={14} /> HOY TOCA SUBIR
+            </div>
+            <p className="text-texto-2 text-[13px] leading-snug mb-2">
+              Las dos últimas veces llegaste al tope de repeticiones. Hoy prueba con un poco más:
+            </p>
+            {ejerciciosIniciales
+              .filter((e) => e.subirHoy)
+              .map((e) => (
+                <div key={e.rutinaEjercicioId} className="flex items-baseline justify-between gap-3 py-1.5 border-t border-borde first-of-type:border-0">
+                  <span className="text-[14px] font-semibold min-w-0 break-words">{e.nombre}</span>
+                  <span className="text-[14px] font-bold tabular-nums shrink-0" style={{ color: "var(--color-verde)" }}>
+                    {fmtKg(e.subirHoy!.kgActual)} → {fmtKg(e.subirHoy!.kgNuevo)} kg
+                  </span>
+                </div>
+              ))}
+          </section>
+        )}
+
         {admiteExpres(ejerciciosIniciales) && (
           <SelectorExpres
             ejercicios={ejerciciosIniciales}
@@ -1902,6 +1933,34 @@ export default function SesionEnCurso({
                       </span>
                       <ChevronRight size={14} className="shrink-0" />
                     </button>
+                  )}
+
+                  {!ex.sustituto && ex.subirHoy && (
+                    <div
+                      className="flex items-center gap-2 text-[12.5px] rounded-[10px] px-2.5 py-1.5 my-1.5"
+                      style={{
+                        color: "var(--color-verde)",
+                        background: "color-mix(in srgb, var(--color-verde) 10%, transparent)",
+                        border: "1px solid color-mix(in srgb, var(--color-verde) 35%, transparent)",
+                      }}
+                    >
+                      <TrendingUp size={14} className="shrink-0" />
+                      <span className="min-w-0 break-words">
+                        Hoy toca subir: prueba <b className="tabular-nums">{fmtKg(ex.subirHoy.kgNuevo)} kg</b>{" "}
+                        <span className="opacity-80">({ex.subirHoy.detalle})</span>
+                      </span>
+                    </div>
+                  )}
+
+                  {!ex.sustituto && ex.rampa && ex.rampa.length > 0 && hechas === 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap text-[12px] text-atenuado my-1.5">
+                      <span>Aproximación:</span>
+                      {ex.rampa.map((r, i) => (
+                        <span key={i} className="px-2 py-0.5 rounded-[8px] bg-campo border border-borde tabular-nums text-texto-2 font-semibold">
+                          {fmtKg(r.kg)} × {r.reps}
+                        </span>
+                      ))}
+                    </div>
                   )}
 
                   {/* Todo lo secundario en UNA fila: antes eran cuatro

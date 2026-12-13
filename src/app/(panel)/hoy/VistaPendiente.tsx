@@ -75,6 +75,7 @@ function Lista({ titulo, nota, children }: { titulo: string; nota?: string; chil
  */
 export default function VistaPendiente({
   teEsperan,
+  tecnica,
   carpetas,
   abierta: claveAbierta,
   mesosYa,
@@ -96,6 +97,8 @@ export default function VistaPendiente({
   entrenosPorVer,
 }: {
   teEsperan: { id: string; nombre: string; texto: string; hora: string }[];
+  /** Vídeos de técnica por corregir (va justo debajo de «Te esperan») */
+  tecnica?: React.ReactNode;
   carpetas: CarpetaHoy[];
   abierta: string | null;
   mesosYa: MesoPorPreparar[];
@@ -171,6 +174,8 @@ export default function VistaPendiente({
           <div className="text-[13.5px] text-texto-2">Nadie te espera: todos los chats contestados.</div>
         </div>
       )}
+
+      {tecnica}
 
       <div className="text-[12px] font-bold tracking-[0.1em] uppercase text-atenuado mb-2.5">Tus carpetas</div>
       <div className="grid grid-cols-2 gap-2.5 mb-4">

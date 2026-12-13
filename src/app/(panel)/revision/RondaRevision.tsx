@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Camera, Check, ClipboardList, Scale } from "lucide-react";
+import { ArrowRight, Camera, Check, ClipboardList, Scale, Sparkles } from "lucide-react";
 import { Avatar } from "@/componentes/ui";
 import type { Sugerencia } from "@/lib/revision";
 import type { RevisionIA } from "@/lib/iaTipos";
@@ -12,6 +12,7 @@ import type { ListoParaSubir } from "@/lib/listosSubir";
 import { diasHasta, fechaRevision } from "@/lib/revisionCliente";
 import RevisionCliente from "./RevisionCliente";
 import InformeSemanal from "./InformeSemanal";
+import BorradoresSabado from "./BorradoresSabado";
 import type { Informe, SuSemana } from "@/lib/informeSemanal";
 
 export interface FichaRonda {
@@ -130,6 +131,9 @@ export default function RondaRevision({
    * dos veces al ir y volver */
   const [ia, setIa] = useState<Record<string, EstadoIA>>({});
   const [mensajes, setMensajes] = useState<Record<string, string>>({});
+  /* Modo borradores: la lista fija con la que se entró y lo aprobado */
+  const [borradores, setBorradores] = useState<string[] | null>(null);
+  const [aprobadas, setAprobadas] = useState<Record<string, string>>({});
 
   const clave = `ronda-revisados:${lunes}`;
   /* Respaldo en este móvil, por si la tabla de revisiones hechas aún no
@@ -209,7 +213,7 @@ export default function RondaRevision({
     return resto.find((x) => !esHecha(x) && !(cerrada && x.id === id))?.id ?? null;
   }
 
-  function cerrar(id: string) {
+  function apuntarRevisado(id: string) {
     const nuevo = new Set(revisados).add(id);
     setRevisados(nuevo);
     try {
@@ -217,7 +221,15 @@ export default function RondaRevision({
     } catch {
       /* sin almacenamiento */
     }
-    setAbierto(siguienteDe(id, true));
+  }
+
+  function cerrar(id: string) {
+    apuntarRevisado(id);
+    /* Desde los borradores, «Editar» vuelve a ellos al cerrar */
+    if (borradores) {
+      setAprobadas((a) => ({ ...a, [id]: "revisada a mano" }));
+      setAbierto(null);
+    } else setAbierto(siguienteDe(id, true));
     window.scrollTo({ top: 0 });
     router.refresh();
   }
@@ -247,6 +259,36 @@ export default function RondaRevision({
         onLuego={() => {
           setAbierto(siguienteDe(actual.id, false));
           window.scrollTo({ top: 0 });
+        }}
+      />
+    );
+  }
+
+  if (borradores) {
+    const porId = new Map(fichas.map((f) => [f.id, f]));
+    return (
+      <BorradoresSabado
+        fichas={borradores.map((id) => porId.get(id)).filter((f): f is FichaRonda => !!f)}
+        hoy={hoy}
+        lunes={lunes}
+        hastaDomingo={hastaDomingo}
+        ia={ia}
+        mensajes={mensajes}
+        onMensaje={(id, t) => setMensajes((prev) => ({ ...prev, [id]: t }))}
+        pedirIA={pedirIA}
+        onEditar={(id) => {
+          setAbierto(id);
+          window.scrollTo({ top: 0 });
+        }}
+        aprobadas={aprobadas}
+        onAprobada={(id, resumen) => {
+          apuntarRevisado(id);
+          setAprobadas((a) => ({ ...a, [id]: resumen }));
+        }}
+        onSalir={() => {
+          setBorradores(null);
+          window.scrollTo({ top: 0 });
+          router.refresh();
         }}
       />
     );
@@ -297,13 +339,25 @@ export default function RondaRevision({
               />
             </div>
             {pendientes.length > 0 ? (
-              <button
-                className="cta !mb-0 flex items-center justify-center gap-2"
-                style={{ background: "var(--color-verde)" }}
-                onClick={() => setAbierto(pendientes[0].f.id)}
-              >
-                Empezar ronda · {pendientes.length} {pendientes.length === 1 ? "pendiente" : "pendientes"} <ArrowRight size={16} />
-              </button>
+              <>
+                <button
+                  className="cta !mb-2 flex items-center justify-center gap-2"
+                  style={{ background: "var(--color-verde)" }}
+                  onClick={() => {
+                    setBorradores(pendientes.map((x) => x.f.id));
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
+                  <Sparkles size={16} /> Preparar borradores · {pendientes.length}{" "}
+                  {pendientes.length === 1 ? "pendiente" : "pendientes"}
+                </button>
+                <button
+                  className="ghost w-full !flex items-center justify-center gap-1.5 text-[13px]"
+                  onClick={() => setAbierto(pendientes[0].f.id)}
+                >
+                  O uno a uno, como siempre <ArrowRight size={14} />
+                </button>
+              </>
             ) : (
               <div className="text-verde text-[13.5px] font-semibold flex items-center gap-1.5">
                 <Check size={15} strokeWidth={3} /> Todo revisado esta semana

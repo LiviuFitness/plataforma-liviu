@@ -28,6 +28,14 @@ export interface EjMeso {
   series: SerieMeso[];
   /** Si se cambió por otro: el ejercicio que había en el meso anterior */
   antes?: { id: string; nombre: string } | null;
+  /** Carga de partida (kg) de sus series efectivas: el cliente empieza
+   * el meso sabiendo qué poner y gasta menos series de aproximación. */
+  kgInicio?: string | null;
+  /** De dónde sale: "del meso anterior: 80 × 9" */
+  kgOrigen?: string | null;
+  /** El ejercicio al que se puso esa carga: si luego se cambia por otro,
+   * la carga deja de valer (no se hereda el peso de otro ejercicio). */
+  kgDe?: string | null;
 }
 
 export interface DiaMeso {
@@ -295,7 +303,7 @@ export async function guardarMeso(
   if (e2 || !diasNuevos || diasNuevos.length !== filasDias.length) return deshacer();
   const idDia = new Map(diasNuevos.map((d) => [`${d.semana}:${d.orden}`, d.id as string]));
 
-  const ejercicios: { dia_id: string; ejercicio_id: string; orden: number; descanso_seg: number; notas: string | null; grupo_superserie: string | null; series: SerieMeso[] }[] = [];
+  const ejercicios: { dia_id: string; ejercicio_id: string; orden: number; descanso_seg: number; notas: string | null; grupo_superserie: string | null; series: SerieMeso[]; kg: number | null }[] = [];
   for (let s = 1; s <= cab.semanas; s++) {
     const semana = diasDeSemana(dias, s, cab);
     semana.forEach((d, i) => {
@@ -310,6 +318,7 @@ export async function guardarMeso(
           notas: e.notas.trim() || null,
           grupo_superserie: e.grupoSuperserie,
           series: e.series,
+          kg: kgVigente(e),
         })
       );
     });
@@ -327,7 +336,7 @@ export async function guardarMeso(
     return e.series.map((s, k) => {
       const reps = parsearReps(s.reps);
       const rir = parsearRir(s.rir);
-      return { rutina_ejercicio_id: id, orden: k, tipo: s.tipo, kg: null, carga_texto: null, reps: reps.reps, reps_max: reps.reps_max, rir: rir.rir, tecnica: rir.tecnica };
+      return { rutina_ejercicio_id: id, orden: k, tipo: s.tipo, kg: s.tipo === "calentamiento" ? null : e.kg, carga_texto: null, reps: reps.reps, reps_max: reps.reps_max, rir: rir.rir, tecnica: rir.tecnica };
     });
   });
   for (let i = 0; i < series.length; i += 500) {
@@ -335,6 +344,38 @@ export async function guardarMeso(
     if (e4) return deshacer();
   }
   return rutinaId;
+}
+
+/**
+ * Carga de partida heredada del meso anterior: con su mejor serie de
+ * entonces (kg × reps) se estima su 1RM y se calcula el peso que le
+ * deja en el mínimo del rango nuevo con el RIR pautado. Se redondea
+ * hacia abajo a 2,5 kg: la primera semana mejor quedarse corto.
+ */
+export function cargaHeredada(mejor: { kg: number; reps: number } | null | undefined, series: SerieMeso[]): number | null {
+  if (!mejor || !mejor.kg || !mejor.reps) return null;
+  const efectiva = series.find((s) => s.tipo !== "calentamiento");
+  if (!efectiva) return null;
+  const { reps } = parsearReps(efectiva.reps);
+  if (!reps) return null;
+  const rir = parsearRir(efectiva.rir).rir ?? 0;
+  const e1rm = mejor.kg * (1 + mejor.reps / 30);
+  const kg = e1rm / (1 + (reps + rir) / 30);
+  const redondo = Math.floor(kg / 2.5) * 2.5;
+  return redondo > 0 ? redondo : null;
+}
+
+/** La carga de partida que vale para este ejercicio (o null) */
+export function kgVigente(e: Pick<EjMeso, "kgInicio" | "kgDe" | "ejercicio_id">): number | null {
+  if (e.kgDe && e.kgDe !== e.ejercicio_id) return null;
+  return kgDeTexto(e.kgInicio);
+}
+
+/** "82,5" → 82.5 · "" → null */
+export function kgDeTexto(t: string | null | undefined): number | null {
+  if (!t) return null;
+  const n = Number(t.trim().replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /** Para mostrar "6–8" a partir de lo que hay guardado */

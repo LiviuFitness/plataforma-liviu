@@ -34,6 +34,9 @@ import TarjetaInstalar from "@/componentes/TarjetaInstalar";
 import TarjetaAvisos from "@/componentes/TarjetaAvisos";
 import TarjetaVisto from "./TarjetaVisto";
 import TarjetaRevisionSemanal from "./TarjetaRevisionSemanal";
+import ProximoMeso, { type ProximoMesoVista } from "./ProximoMeso";
+import type { BorradorMeso } from "@/lib/borradorMeso";
+import { semanasDelMeso } from "@/lib/semanasMeso";
 
 export const dynamic = "force-dynamic";
 
@@ -525,6 +528,55 @@ export default async function PaginaInicio() {
     backgroundPosition: "center 35%",
   });
 
+  /* Informe de fin de meso: en su última semana (el del meso en curso) y
+   * en las dos primeras del siguiente (el del anterior) */
+  let informeMeso: { href: string; nombre: string } | null = null;
+  if (rutinaCompleta) {
+    const total = semanasDelMeso(rutinaCompleta.dias.map((d) => d.semana));
+    if (rutinaCompleta.semana_actual >= total) {
+      informeMeso = { href: "/resumen/meso", nombre: rutinaCompleta.nombre };
+    } else if (rutinaCompleta.semana_actual <= 2) {
+      const { data: suyas } = await supabase
+        .from("rutinas")
+        .select("id, nombre, activa, creada_en")
+        .eq("cliente_id", user.id)
+        .eq("es_plantilla", false)
+        .order("creada_en", { ascending: false })
+        .limit(6);
+      const lista = (suyas ?? []) as { id: string; nombre: string; activa: boolean; creada_en: string }[];
+      const actual = lista.find((x) => x.id === rutinaCompleta.id);
+      const anterior = actual ? lista.find((x) => !x.activa && x.creada_en < actual.creada_en) : null;
+      if (anterior) informeMeso = { href: `/resumen/meso?r=${anterior.id}`, nombre: anterior.nombre };
+    }
+  }
+
+  /* «Tu próximo meso»: el borrador que su entrenador le enseña (solo si
+   * lo ha activado; sin la migración del 13-dic no sale nada) */
+  const { data: borradorFila } = await supabase
+    .from("borradores_meso")
+    .select("datos, visible_cliente")
+    .eq("cliente_id", user.id)
+    .eq("visible_cliente", true)
+    .maybeSingle();
+  const borrador = (borradorFila?.datos ?? null) as BorradorMeso | null;
+  const proximoMeso: ProximoMesoVista | null =
+    borrador && Array.isArray(borrador.dias) && borrador.dias.length > 0
+      ? {
+          nombre: borrador.cab?.nombre ?? "Nuevo meso",
+          objetivo: borrador.cab?.objetivo ?? "",
+          semanas: borrador.cab?.semanas ?? 12,
+          dias: borrador.dias.map((d) => ({
+            nombre: d.nombre,
+            extra: !!d.opcional,
+            ejercicios: d.ejercicios.map((e) => {
+              const ef = e.series.filter((x) => x.tipo !== "calentamiento");
+              const reps = [...new Set(ef.map((x) => x.reps.replace("-", "–")).filter(Boolean))];
+              return { nombre: e.nombre, pauta: ef.length ? `${ef.length} × ${reps.join(" / ") || "—"}` : "" };
+            }),
+          })),
+        }
+      : null;
+
   return (
     <>
       <MarcarAvisosVistos avisoRutina={avisoRutina} avisoDieta={avisoDieta} />
@@ -549,6 +601,17 @@ export default async function PaginaInicio() {
         * instalarla, así que no salen las dos */}
       {sinAvisos ? <TarjetaAvisos usuarioId={user.id} /> : <TarjetaInstalar />}
       <TarjetaVisto clienteId={user.id} />
+      {proximoMeso && <ProximoMeso meso={proximoMeso} />}
+      {informeMeso && (
+        <Link href={informeMeso.href} className="tarjeta anim-entrada-1 flex items-center gap-3">
+          <Trophy size={22} className="text-dorado shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="font-bold text-[15px] leading-tight break-words">Tu {informeMeso.nombre} en números</div>
+            <div className="text-atenuado text-[12.5px]">Lo que has conseguido en este meso</div>
+          </div>
+          <ChevronRight size={16} className="text-atenuado shrink-0" />
+        </Link>
+      )}
 
       {/* 2. UNA tarjeta que contesta "qué hago hoy" y "cómo voy". La
         * semana y la racha iban cada una por su cuenta encima del

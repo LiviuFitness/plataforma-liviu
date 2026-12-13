@@ -372,6 +372,11 @@ export default function EditorRutina({
    * Guardar un día: actualiza el nombre, sus ejercicios y sus series
    * (los campos flexibles se descomponen en guardarEjerciciosDia).
    */
+  /* Hasta dónde llega lo que se guarda en un día: por defecto esa
+   * semana y las siguientes (como el Excel); «solo esta semana» para un
+   * ajuste puntual (una semana de viaje, una molestia pasajera). */
+  const [alcance, setAlcance] = useState<"siguientes" | "solo">("siguientes");
+
   async function guardarDia(indice: number, dia: DiaUI): Promise<boolean> {
     setCargando(true);
     setError("");
@@ -425,7 +430,7 @@ export default function EditorRutina({
      * SIGUIENTES (las anteriores no se tocan: ya se entrenaron). Antes
      * cada semana era una copia aparte y, al avanzar el cliente, se
      * encontraba días vacíos o viejos (Daniela, 1-dic-2026). */
-    const posteriores = semanas.filter((s) => s > dia.semana);
+    const posteriores = alcance === "solo" ? [] : semanas.filter((s) => s > dia.semana);
     if (rutina && posteriores.length > 0) {
       const { error: e2 } = await supabase.rpc("copiar_dia_a_semanas", {
         p_dia: dia.id,
@@ -467,8 +472,25 @@ export default function EditorRutina({
 
   /* --- Editor de un día abierto --- */
   if (indiceAbierto !== null && dias[indiceAbierto]) {
+    const semanaDia = dias[indiceAbierto].semana;
+    const despues = semanas.filter((x) => x > semanaDia);
     return (
       <>
+      {despues.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap mb-3 text-[12.5px]">
+          <span className="text-atenuado">Al guardar, cambia:</span>
+          <button
+            className={alcance === "siguientes" ? "chip chip-activo" : "chip"}
+            onClick={() => setAlcance("siguientes")}
+          >
+            Semana {semanaDia} y siguientes ({despues.length === 1 ? `S${despues[0]}` : `S${despues[0]}–S${despues[despues.length - 1]}`})
+          </button>
+          <button className={alcance === "solo" ? "chip chip-activo" : "chip"} onClick={() => setAlcance("solo")}>
+            Solo la semana {semanaDia}
+          </button>
+          <span className="text-atenuado basis-full">Las semanas anteriores a la {semanaDia} no se tocan: ya están entrenadas.</span>
+        </div>
+      )}
       <EditorDia
         dia={dias[indiceAbierto]}
         biblioteca={biblioteca}

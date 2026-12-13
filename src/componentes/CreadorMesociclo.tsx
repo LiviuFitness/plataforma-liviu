@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowDown, ArrowUp, Check, Copy, History, Plus, RefreshCw, Search, Sparkles, Trash2, Undo2, X, Zap } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, Check, Copy, History, Plus, RefreshCw, Search, Sparkles, Trash2, Undo2, Weight, X, Zap } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { avisarCambio } from "@/lib/avisos";
 import { copiarRutina } from "@/lib/copiarPlan";
@@ -10,6 +10,8 @@ import { candidatos, proponerAlternativas } from "@/lib/alternativasMeso";
 import { aRutinaUI, esRir, SELECT_RUTINA_COMPLETA, type FilaRutina } from "@/lib/rutinas";
 import {
   TECNICAS,
+  cargaHeredada,
+  kgVigente,
   desdeRutina,
   diasDeSemana,
   etiquetaRir,
@@ -31,7 +33,7 @@ import {
 import type { PlantillaResumen } from "@/componentes/AsignarPlantilla";
 import type { Ejercicio, RutinaUI } from "@/lib/tipos";
 import { SEMANAS_MESO, semanasDelMeso } from "@/lib/semanasMeso";
-import { borrarBorrador, guardarCuenta, guardarLocal, leerCuenta, leerLocal, masReciente, type BorradorMeso, type OrigenMeso } from "@/lib/borradorMeso";
+import { borrarBorrador, cambiarVisible, guardarCuenta, guardarLocal, leerCuenta, leerLocal, leerVisible, masReciente, type BorradorMeso, type OrigenMeso } from "@/lib/borradorMeso";
 import { compararMeso, saltadas, textoResultado, type ComparaMeso, type SesionComparar } from "@/lib/comparaMeso";
 
 /**
@@ -172,6 +174,30 @@ export default function CreadorMesociclo({
       vivo = false;
     };
   }, [clienteId, borrador]);
+
+  /* ¿Lo ve el cliente? Él decide: «Enseñar a …» en la hoja */
+  const [visible, setVisible] = useState<boolean>(false);
+  const [avisoVisible, setAvisoVisible] = useState<string | null>(null);
+  useEffect(() => {
+    void leerVisible(crearClienteNavegador(), clienteId).then((v) => setVisible(v === true));
+  }, [clienteId]);
+  async function alternarVisible() {
+    if (dias.length === 0) return;
+    const b: BorradorMeso = { cab: cabEf, dias, origen, guardado: new Date().toISOString() };
+    const nuevo = !visible;
+    const r = await cambiarVisible(crearClienteNavegador(), clienteId, b, nuevo);
+    if (r === "ok") {
+      setVisible(nuevo);
+      setGuardadoEn("cuenta");
+      setAvisoVisible(nuevo ? `${nombreCliente.split(" ")[0]} ya lo ve en su Inicio, solo para mirar. Cada cambio que hagas le llega.` : null);
+    } else {
+      setAvisoVisible(
+        r === "sin-columna"
+          ? "Para enseñarlo falta aplicar la migración del 13-dic (borrador_meso_visible) en Supabase."
+          : "No se ha podido cambiar. Revisa la conexión e inténtalo de nuevo."
+      );
+    }
+  }
 
   /* Cada cambio se guarda: al momento en este navegador y, al segundo, en la cuenta */
   useEffect(() => {
@@ -323,6 +349,43 @@ export default function CreadorMesociclo({
     setDiaOn(0);
     setRecuperado(null);
     setPaso(1);
+  }
+
+  /* Cargas de partida desde el meso anterior: en todos los días, cada
+   * ejercicio que hizo (o al que sustituye) recibe el peso que le toca
+   * en su rango nuevo. Lo que ya tenga una carga escrita no se toca. */
+  function rellenarCargas() {
+    if (!compara) return;
+    let puestas = 0;
+    let sinDatos = 0;
+    setDias((ds) =>
+      ds.map((d) => ({
+        ...d,
+        ejercicios: d.ejercicios.map((e) => {
+          if (kgVigente(e) !== null) return e;
+          const ref = e.antes?.id ?? e.ejercicio_id;
+          const mejor = compara.porEjercicio.get(ref)?.mejor ?? null;
+          const kg = cargaHeredada(mejor, e.series);
+          if (kg === null || !mejor) {
+            sinDatos++;
+            return e;
+          }
+          puestas++;
+          const deOtro = e.antes ? ` (era ${e.antes.nombre})` : "";
+          return {
+            ...e,
+            kgInicio: String(kg).replace(".", ","),
+            kgDe: e.ejercicio_id,
+            kgOrigen: `meso anterior: ${String(mejor.kg).replace(".", ",")} × ${mejor.reps}${deOtro}`,
+          };
+        }),
+      }))
+    );
+    setAviso(
+      puestas === 0
+        ? "No hay cargas que heredar: estos ejercicios no tienen series con peso en el meso anterior."
+        : `${puestas} ${puestas === 1 ? "ejercicio con su carga" : "ejercicios con su carga"} de partida${sinDatos ? ` · ${sinDatos} sin datos (nuevos o sin peso)` : ""}. Revísalas antes de enviar.`
+    );
   }
 
   function proponerTodo() {
@@ -700,6 +763,11 @@ export default function CreadorMesociclo({
                 <RefreshCw size={14} /> Proponer ejercicios nuevos para todos los días
               </button>
             )}
+            {rutina && compara && (
+              <button className="chip w-full !flex items-center justify-center gap-1.5 mb-2.5" onClick={rellenarCargas}>
+                <Weight size={14} /> Rellenar cargas desde el meso anterior
+              </button>
+            )}
             {aviso && (
               <div className="flex items-center gap-2 rounded-[12px] border border-acento/40 bg-acento/10 px-3 py-2 mb-2.5 text-[13px]">
                 <span className="flex-1 min-w-0">{aviso}</span>
@@ -755,6 +823,27 @@ export default function CreadorMesociclo({
                         </div>
                       ) : null;
                     })()}
+                    {e.series.some((x) => x.tipo !== "calentamiento") && (
+                      <div className="flex items-center gap-2 mt-1.5 text-[11.5px] text-atenuado flex-wrap">
+                        <label className="inline-flex items-center gap-1.5">
+                          <Weight size={12} />
+                          Carga S1
+                          <input
+                            className="input !py-0.5 !px-1.5 !w-[64px] !text-[12.5px] tabular-nums text-center"
+                            inputMode="decimal"
+                            placeholder="kg"
+                            value={kgVigente(e) === null && e.kgDe && e.kgDe !== e.ejercicio_id ? "" : (e.kgInicio ?? "")}
+                            onChange={(ev) => {
+                              const v = ev.target.value.replace(/[^\d.,]/g, "");
+                              setEj(e.uid, (x) => ({ ...x, kgInicio: v, kgDe: x.ejercicio_id, kgOrigen: null }));
+                            }}
+                            aria-label={`Carga de partida de ${e.nombre}`}
+                          />
+                          kg
+                        </label>
+                        {kgVigente(e) !== null && e.kgOrigen && <span className="break-words">· {e.kgOrigen}</span>}
+                      </div>
+                    )}
                   </div>
                   <button className="mini !px-2 shrink-0" title="Escritura rápida" onClick={() => setRapido(rapido?.uid === e.uid ? null : { uid: e.uid, texto: textoSeries(e.series), error: false })}>
                     <Zap size={14} className="text-acento" />
@@ -862,9 +951,16 @@ export default function CreadorMesociclo({
                 <button className="cta !mb-1" onClick={() => setPaso(2)}>
                   Semanas →
                 </button>
-                <div className="text-[11.5px] text-verde text-center">
-                  ✓ Borrador guardado {guardadoEn === "cuenta" ? "en tu cuenta (lo sigues desde el móvil o el ordenador)" : "en este dispositivo"} · {nombreCliente.split(" ")[0]} aún no lo ve
+                <div className="flex items-center justify-center gap-2 flex-wrap text-[11.5px] text-center">
+                  <span className="text-verde">
+                    ✓ Borrador guardado {guardadoEn === "cuenta" ? "en tu cuenta (lo sigues desde el móvil o el ordenador)" : "en este dispositivo"} ·{" "}
+                    {visible ? `${nombreCliente.split(" ")[0]} lo ve` : `${nombreCliente.split(" ")[0]} aún no lo ve`}
+                  </span>
+                  <button className={`chip !py-0.5 !text-[11.5px] ${visible ? "chip-activo" : ""}`} onClick={() => void alternarVisible()}>
+                    {visible ? "Dejar de enseñarlo" : `Enseñárselo a ${nombreCliente.split(" ")[0]}`}
+                  </button>
                 </div>
+                {avisoVisible && <div className="text-[11.5px] text-atenuado text-center mt-0.5">{avisoVisible}</div>}
               </div>
             </div>
             </div>

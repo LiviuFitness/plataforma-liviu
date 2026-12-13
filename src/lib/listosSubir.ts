@@ -69,6 +69,38 @@ export function incremento(kg: number): number {
   return kg < 5 ? 1 : 2.5;
 }
 
+/**
+ * La regla en sí, para un ejercicio: con su pauta (series efectivas) y
+ * sus dos últimas veces (series efectivas hechas, de la más reciente a
+ * la más antigua), ¿le toca subir? Devuelve el peso pautado y el nuevo,
+ * o null. La usan el panel («Listos para subir») y la sesión del
+ * cliente («Hoy toca subir»).
+ */
+export function reglaSubir(
+  pautadas: { kg: number | null; reps: number | null; reps_max: number | null; rir: number | null }[],
+  ultimas: { kg: number | null; reps: number | null; rir: number | null }[][]
+): { kgActual: number; kgNuevo: number; tope: number; rirObjetivo: number | null } | null {
+  const conPeso = pautadas.filter((s) => s.kg !== null && s.reps !== null);
+  if (conPeso.length === 0 || ultimas.length < 2) return null;
+  const tope = Math.max(...conPeso.map((s) => s.reps_max ?? s.reps!));
+  const kgPautado = Math.max(...conPeso.map((s) => Number(s.kg)));
+  const rires = conPeso.map((s) => s.rir).filter((r): r is number => r !== null);
+  const rirObjetivo = rires.length ? Math.min(...rires) : null;
+  const cumple = ultimas.slice(0, 2).every(
+    (series) =>
+      series.length >= conPeso.length &&
+      series.every(
+        (x) =>
+          x.kg !== null &&
+          Number(x.kg) >= kgPautado &&
+          (x.reps ?? 0) >= tope &&
+          (rirObjetivo === null || x.rir === null || x.rir >= rirObjetivo)
+      )
+  );
+  if (!cumple) return null;
+  return { kgActual: kgPautado, kgNuevo: kgPautado + incremento(kgPautado), tope, rirObjetivo };
+}
+
 export function listosParaSubir(
   rutinas: RutinaParaSubir[],
   sesiones: SesionParaSubir[],
@@ -97,10 +129,6 @@ export function listosParaSubir(
           (s) => efectiva(s.tipo) && s.kg !== null && s.reps !== null
         );
         if (pautadas.length === 0) continue;
-        const tope = Math.max(...pautadas.map((s) => s.reps_max ?? s.reps!));
-        const kgPautado = Math.max(...pautadas.map((s) => Number(s.kg)));
-        const rires = pautadas.map((s) => s.rir).filter((r): r is number => r !== null);
-        const rirObjetivo = rires.length ? Math.min(...rires) : null;
 
         /* Sus dos últimas sesiones con este ejercicio */
         const ultimas: SerieRealizada[][] = [];
@@ -115,20 +143,9 @@ export function listosParaSubir(
           if (series.length > 0) ultimas.push(series);
           if (ultimas.length === 2) break;
         }
-        if (ultimas.length < 2) continue;
-
-        const cumple = ultimas.every(
-          (series) =>
-            series.length >= pautadas.length &&
-            series.every(
-              (x) =>
-                x.kg !== null &&
-                Number(x.kg) >= kgPautado &&
-                (x.reps ?? 0) >= tope &&
-                (rirObjetivo === null || x.rir === null || x.rir >= rirObjetivo)
-            )
-        );
-        if (!cumple) continue;
+        const regla = reglaSubir(pautadas, ultimas);
+        if (!regla) continue;
+        const { tope, kgActual: kgPautado, rirObjetivo } = regla;
         vistos.add(re.ejercicio_id);
 
         const ids = rutina.rutina_dias

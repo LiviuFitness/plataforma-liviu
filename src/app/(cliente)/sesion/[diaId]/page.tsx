@@ -12,6 +12,8 @@ import { cuandoFue, fechaCortaSesion, type VezEjercicio } from "@/lib/historialE
 import type { TipoSerie } from "@/lib/tipos";
 import { leerIntervalos } from "@/lib/intervalos";
 import SesionIntervalos from "@/componentes/SesionIntervalos";
+import { reglaSubir } from "@/lib/listosSubir";
+import { rampaAproximacion } from "@/lib/rampa";
 
 export const dynamic = "force-dynamic";
 
@@ -107,7 +109,10 @@ export default async function PaginaSesion({
       )
       .eq("cliente_id", user.id)
       .order("fecha_inicio", { ascending: false })
-      .limit(30),
+      /* Un meso entero hacia atrás (12 semanas × 4-5 días): así, al
+       * empezar un meso nuevo, cada ejercicio trae su referencia del
+       * anterior aunque haga semanas que no se hace. */
+      .limit(60),
     supabase.from("profiles").select("visible_en_comunidad").eq("id", user.id).maybeSingle(),
     /* Su último peso: para estimar las kcal del entreno */
     supabase
@@ -156,6 +161,9 @@ export default async function PaginaSesion({
   /* Las últimas 5 veces de cada ejercicio, para su historial en la sesión */
   const historial = new Map<string, VezEjercicio[]>();
   const mejorHistorico = new Map<string, number>();
+  /* Sus dos últimas veces con cada ejercicio, en crudo, para la regla
+   * de «Hoy toca subir» */
+  const ultimasCrudas = new Map<string, { kg: number | null; reps: number | null; rir: number | null }[][]>();
   const ahora = new Date();
   for (const sesion of (previas ?? []) as unknown as FilaSesionPrevia[]) {
     const porEjercicio = new Map<string, FilaSerieRealizada[]>();
@@ -172,6 +180,11 @@ export default async function PaginaSesion({
       porEjercicio.set(id, lista);
     }
     for (const [id, series] of porEjercicio) {
+      const crudas = ultimasCrudas.get(id) ?? [];
+      if (crudas.length < 2) {
+        crudas.push(series.map((x) => ({ kg: x.kg === null ? null : Number(x.kg), reps: x.reps, rir: x.rir })));
+        ultimasCrudas.set(id, crudas);
+      }
       if ((historial.get(id)?.length ?? 0) >= 10) continue;
       const items: UltimaSerieItem[] = series
         .sort((a, b) => a.orden - b.orden)
@@ -265,7 +278,31 @@ export default async function PaginaSesion({
     user.id
   );
 
+  /* «Hoy toca subir» y la aproximación, ejercicio a ejercicio */
+  const extras = new Map(
+    filasDia.map((e) => {
+      const pautadas = (e.series_prescritas ?? []).filter((s) => s.tipo !== "calentamiento");
+      const regla = reglaSubir(pautadas, ultimasCrudas.get(e.ejercicio_id) ?? []);
+      const subirHoy = regla
+        ? {
+            kgActual: regla.kgActual,
+            kgNuevo: regla.kgNuevo,
+            detalle: `${regla.tope} reps${regla.rirObjetivo !== null ? ` a RIR ${regla.rirObjetivo}` : ""} las 2 últimas veces`,
+          }
+        : null;
+      /* Si el entrenador ya pautó calentamiento, manda lo suyo */
+      const conCalentamiento = (e.series_prescritas ?? []).some((s) => s.tipo === "calentamiento");
+      const primera = pautadas.slice().sort((a, b) => a.orden - b.orden)[0];
+      const ultimaVez = ultimasCrudas.get(e.ejercicio_id)?.[0]?.find((x) => x.kg !== null)?.kg ?? null;
+      const objetivo = subirHoy?.kgNuevo ?? (primera?.kg != null ? Number(primera.kg) : ultimaVez);
+      const rampa = conCalentamiento ? [] : rampaAproximacion(objetivo);
+      return [e.id, { subirHoy, rampa }] as const;
+    })
+  );
+
   const ejercicios: EjercicioSesion[] = filasDia.map((e) => ({
+      subirHoy: extras.get(e.id)?.subirHoy ?? null,
+      rampa: extras.get(e.id)?.rampa ?? null,
       rutinaEjercicioId: e.id,
       ejercicioId: e.ejercicio_id,
       alternativas: alternativas.get(e.ejercicio_id) ?? [],

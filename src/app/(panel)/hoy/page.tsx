@@ -23,6 +23,8 @@ import { listosParaSubir, type RutinaParaSubir, type SesionParaSubir } from "@/l
 import { calcularSugerencias } from "@/lib/sugerencias";
 import { type FilaRenovacion } from "./RenuevanSemana";
 import ListosSubir from "./ListosSubir";
+import TecnicaPorRevisar, { type VideoTecnica } from "./TecnicaPorRevisar";
+import { leerTecnica } from "@/lib/videoChat";
 import MensajesSugeridos from "./MensajesSugeridos";
 import { type Recordatorio } from "./Recordatorios";
 import GrupoPanel from "@/componentes/GrupoPanel";
@@ -646,6 +648,36 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
     /* Quien lleva más rato esperando, primero */
     .sort((a, b) => a.creado.localeCompare(b.creado));
 
+  /* ---------- Técnica por revisar ----------
+   * Vídeos de técnica de las últimas 3 semanas a los que aún no has
+   * contestado (ningún mensaje tuyo después) ni marcado «Ya está». */
+  const { data: tecnicaHecha } = await supabase.from("tareas_hoy").select("clave").like("clave", "tecnica:%");
+  const tecnicaVista = new Set((tecnicaHecha ?? []).map((t) => String(t.clave).slice("tecnica:".length)));
+  const ultimoTuyo = new Map<string, string>();
+  for (const m of mensajes ?? []) {
+    if (m.remitente === "entrenador" && !ultimoTuyo.has(m.cliente_id)) ultimoTuyo.set(m.cliente_id, m.creado_en as string);
+  }
+  const hace21 = new Date(ahora - 21 * DIA_MS).toISOString();
+  const videosTecnica: VideoTecnica[] = (mensajes ?? [])
+    .filter((m) => m.remitente === "cliente" && (m.creado_en as string) >= hace21 && nombreDe.has(m.cliente_id))
+    .flatMap((m) => {
+      const t = leerTecnica(String(m.texto ?? ""));
+      if (!t || tecnicaVista.has(m.id as string)) return [];
+      const tuyo = ultimoTuyo.get(m.cliente_id);
+      if (tuyo && tuyo > (m.creado_en as string)) return [];
+      return [
+        {
+          id: m.id as string,
+          clienteId: m.cliente_id as string,
+          nombre: nombreDe.get(m.cliente_id)!,
+          titulo: t.titulo,
+          nota: t.nota,
+          hora: horaMensaje(m.creado_en as string),
+        },
+      ];
+    })
+    .reverse();
+
   /* ---------- Carpetas ---------- */
   const diasSinEntrenar = new Map<string, number>();
   for (const c of listaClientes) {
@@ -763,6 +795,7 @@ export default async function PaginaHoy({ searchParams }: { searchParams: Promis
         <>
           <VistaPendiente
             teEsperan={teEsperan}
+            tecnica={<TecnicaPorRevisar videos={videosTecnica} fotos={Object.fromEntries(fotoDe)} hoy={hoyIso} />}
             carpetas={[...carpetas]}
             abierta={abierta?.clave ?? null}
             mesosYa={mesosYa}

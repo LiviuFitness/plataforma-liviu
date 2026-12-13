@@ -7,6 +7,7 @@ import BotonSalir from "@/componentes/BotonSalir";
 import { clientesSinLeer } from "@/lib/chatSinLeer";
 import InsigniaApp from "@/componentes/InsigniaApp";
 import PresencialEnCurso from "@/componentes/PresencialEnCurso";
+import BuscadorRapido from "@/componentes/BuscadorRapido";
 
 /**
  * Armazón del panel de entrenador. Comprueba el rol en servidor:
@@ -54,7 +55,10 @@ export default async function LayoutPanel({
             Panel de entrenador
           </div>
         </div>
-        <BotonSalir />
+        <div className="flex items-center gap-1">
+          <BuscadorRapido />
+          <BotonSalir />
+        </div>
       </header>
 
       <main className="p-[18px] pb-24">
