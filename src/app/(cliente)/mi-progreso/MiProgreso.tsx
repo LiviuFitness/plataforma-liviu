@@ -288,6 +288,7 @@ export default function MiProgreso({
         progresiones={progresiones}
         historial={historial}
         onBorrarSesion={borrarSesion}
+        enlaceSesion={(id) => `/mi-progreso/sesion/${id}`}
       />
       <MapaMuscular volumen={volumenMuscular} />
 

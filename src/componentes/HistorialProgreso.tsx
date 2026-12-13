@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { History, Trophy } from "lucide-react";
+import Link from "next/link";
+import { ChevronRight, History, Trophy } from "lucide-react";
 import { fechaCorta, Sparkline } from "@/componentes/ui";
 import EstadoVacio from "@/componentes/EstadoVacio";
 import type { PR, PuntoProgresion, SesionHistorial } from "@/lib/progresoEntreno";
@@ -16,11 +17,14 @@ export default function HistorialProgreso({
   progresiones,
   historial,
   onBorrarSesion,
+  enlaceSesion,
 }: {
   prs: PR[];
   progresiones: Record<string, PuntoProgresion[]>;
   historial: SesionHistorial[];
   onBorrarSesion?: (id: string) => void;
+  /** Si se pasa, cada sesión se puede tocar para ver su resumen */
+  enlaceSesion?: (id: string) => string;
 }) {
   const [expandido, setExpandido] = useState<string | null>(null);
 
@@ -97,9 +101,10 @@ export default function HistorialProgreso({
         {historial.map((s) => (
           <div
             key={s.id}
-            className="flex justify-between items-center border-b border-borde last:border-0 py-2.5"
+            className="flex justify-between items-center gap-2 border-b border-borde last:border-0 py-2.5"
           >
-            <div>
+            {/* Lo de la izquierda abre el resumen; la ✕ de borrar queda fuera del enlace */}
+            <Contenedor href={enlaceSesion?.(s.id)}>
               <div className="font-bold text-[14px]">{s.nombreDia}</div>
               <div className="text-atenuado text-[12.5px]">
                 {new Date(s.fecha).toLocaleDateString("es-ES", {
@@ -111,8 +116,8 @@ export default function HistorialProgreso({
                 {s.seriesHechas} series
                 {s.expres && <span className="text-acento font-semibold"> · ⚡ exprés</span>}
               </div>
-            </div>
-            <span className="text-[18px] flex items-center gap-2">
+            </Contenedor>
+            <span className="text-[18px] flex items-center gap-2 shrink-0">
               {/* Comparación explícita con null: `{numero && <jsx>}` pinta un
                 * "0" literal si el número es 0 — React trata el 0 como hijo
                 * válido, no como "no pintes nada". Hoy la escala va de 1 a 5
@@ -123,6 +128,11 @@ export default function HistorialProgreso({
                 <span className="text-atenuado text-[11px]">→</span>
               )}
               {s.sensacion != null && <span title="Cómo fue">{EMOJIS[s.sensacion]}</span>}
+              {enlaceSesion && (
+                <Link href={enlaceSesion(s.id)} aria-label={`Ver el resumen de ${s.nombreDia}`} className="text-atenuado">
+                  <ChevronRight size={18} />
+                </Link>
+              )}
               {onBorrarSesion && (
                 <button
                   className="mini mini-peligro"
@@ -137,5 +147,14 @@ export default function HistorialProgreso({
         ))}
       </section>
     </>
+  );
+}
+
+function Contenedor({ href, children }: { href?: string; children: React.ReactNode }) {
+  if (!href) return <div className="min-w-0">{children}</div>;
+  return (
+    <Link href={href} className="flex-1 min-w-0 anim-pulsable">
+      {children}
+    </Link>
   );
 }
