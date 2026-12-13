@@ -9,6 +9,7 @@ import BarraLateralCliente from "@/componentes/BarraLateralCliente";
 import BotonSalir from "@/componentes/BotonSalir";
 import InsigniaApp from "@/componentes/InsigniaApp";
 import { esSoloEntreno } from "@/lib/soloEntreno";
+import GuardarSinCobertura from "@/componentes/GuardarSinCobertura";
 
 /** Armazón de la app del cliente (móvil primero). */
 export default async function LayoutCliente({
@@ -48,7 +49,7 @@ export default async function LayoutCliente({
     );
   }
 
-  const [{ count: mensajesSinLeer }, { count: revisionesSinLeer }, soloEntreno] = await Promise.all([
+  const [{ count: mensajesSinLeer }, { count: revisionesSinLeer }, soloEntreno, { data: rutinaActiva }] = await Promise.all([
     supabase
       .from("mensajes")
       .select("id", { count: "exact", head: true })
@@ -61,7 +62,22 @@ export default async function LayoutCliente({
       .eq("cliente_id", user.id)
       .gt("creado_en", perfil?.revisiones_visto_en ?? "1970-01-01"),
     esSoloEntreno(supabase, user.id),
+    /* Los días del meso activo: se guardan en el móvil para entrenar sin cobertura */
+    supabase
+      .from("rutinas")
+      .select("semana_actual, rutina_dias ( id, semana, orden )")
+      .eq("cliente_id", user.id)
+      .eq("activa", true)
+      .order("creada_en", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
+  const semanaActual = (rutinaActiva?.semana_actual as number | null) ?? null;
+  const diasSinCobertura = ((rutinaActiva?.rutina_dias ?? []) as { id: string; semana: number | null; orden: number }[])
+    .filter((d) => d.semana === null || semanaActual === null || d.semana === semanaActual)
+    .sort((a, b) => a.orden - b.orden)
+    .slice(0, 8)
+    .map((d) => d.id);
 
   const hayChatSinLeer = (mensajesSinLeer ?? 0) > 0;
   const hayRevisionSinLeer = (revisionesSinLeer ?? 0) > 0;
@@ -88,6 +104,7 @@ export default async function LayoutCliente({
 
         <main className="p-[18px] pb-32 md:pb-[18px]">
           <SubidaPendientes />
+          <GuardarSinCobertura diasIds={diasSinCobertura} />
           {children}
         </main>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { olvidarPaginasGuardadas } from "@/componentes/GuardarSinCobertura";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,6 +66,7 @@ export default function PantallaConsentimiento({ nombre }: { nombre: string }) {
 
   async function salir() {
     await crearClienteNavegador().auth.signOut();
+    await olvidarPaginasGuardadas();
     router.replace("/login");
     router.refresh();
   }

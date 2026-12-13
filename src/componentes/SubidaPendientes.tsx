@@ -15,6 +15,7 @@ export default function SubidaPendientes() {
   const router = useRouter();
   const [pendientes, setPendientes] = useState(0);
   const [subiendo, setSubiendo] = useState(false);
+  const [sinConexion, setSinConexion] = useState(false);
 
   const intentar = useCallback(async () => {
     const antes = leerCola().length;
@@ -34,16 +35,31 @@ export default function SubidaPendientes() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPendientes(leerCola().length);
     void intentar();
-    const alVolver = () => void intentar();
+    setSinConexion(!navigator.onLine);
+    const alVolver = () => {
+      setSinConexion(false);
+      void intentar();
+    };
+    const alPerder = () => setSinConexion(true);
+    window.addEventListener("offline", alPerder);
     const alCambiar = () => setPendientes(leerCola().length);
     window.addEventListener("online", alVolver);
     window.addEventListener("sesiones-pendientes", alCambiar);
     return () => {
       window.removeEventListener("online", alVolver);
+      window.removeEventListener("offline", alPerder);
       window.removeEventListener("sesiones-pendientes", alCambiar);
     };
   }, [intentar]);
 
+  if (pendientes === 0 && sinConexion) {
+    return (
+      <div className="banner banner-aviso !mb-4 items-center">
+        <CloudOff size={15} className="shrink-0" />
+        <span className="flex-1 min-w-0">Sin conexión. Puedes entrenar igual: se sube solo al volver la red.</span>
+      </div>
+    );
+  }
   if (pendientes === 0) return null;
 
   return (
