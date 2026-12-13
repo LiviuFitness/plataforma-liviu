@@ -33,6 +33,7 @@ import { fotoEntreno } from "@/lib/fotoEntreno";
 import TarjetaInstalar from "@/componentes/TarjetaInstalar";
 import TarjetaAvisos from "@/componentes/TarjetaAvisos";
 import TarjetaVisto from "./TarjetaVisto";
+import TarjetaRevisionSemanal from "./TarjetaRevisionSemanal";
 
 export const dynamic = "force-dynamic";
 
@@ -541,6 +542,8 @@ export default async function PaginaInicio() {
 
       {/* Entreno que dejó a medias en este móvil: seguirlo o cerrarlo */}
       <EntrenoAMedias clienteId={user.id} />
+      {/* Sábado y domingo: su revisión semanal, que vive en Mi progreso */}
+      <TarjetaRevisionSemanal clienteId={user.id} />
 
       {/* Sin avisos en ningún móvil: la tarjeta de avisos ya explica cómo
         * instalarla, así que no salen las dos */}
