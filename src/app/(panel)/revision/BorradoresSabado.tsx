@@ -274,8 +274,8 @@ export default function BorradoresSabado({
 
             <div className="flex items-center gap-2 justify-end flex-wrap">
               {texto && (
-                <button className="mini !flex items-center gap-1 whitespace-nowrap" onClick={() => void pedirIA(f, true)} disabled={!!estado?.cargando}>
-                  <RefreshCw size={12} /> Otro
+                <button className="chip !flex items-center gap-1.5 whitespace-nowrap" onClick={() => void pedirIA(f, true)} disabled={!!estado?.cargando}>
+                  <RefreshCw size={14} /> Otro texto
                 </button>
               )}
               <button className="chip !flex items-center gap-1.5 whitespace-nowrap" onClick={() => onEditar(f.id)}>
