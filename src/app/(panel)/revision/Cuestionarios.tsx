@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, BellOff, Check, ChevronDown, MessageCircle } from "lucide-react";
+import { Bell, BellOff, Check, ChevronDown, Mail, MessageCircle } from "lucide-react";
+import { enlaceWhatsApp } from "@/lib/telefono";
 import { Avatar } from "@/componentes/ui";
 import PestanasRevision from "./PestanasRevision";
 import type { DatosCuestionarios, FilaCuestionario } from "@/lib/cuestionariosPanel";
@@ -16,10 +17,13 @@ const hora = (t: number) => new Date(t).toLocaleTimeString("es-ES", { hour: "2-d
  * Revisiones › Cuestionarios: quién ha enviado la revisión de la semana
  * (con sus respuestas) y quién no, con recordatorio en un toque.
  */
+/** Lo que queda apuntado de cada recordatorio enviado (por qué vía y cuándo) */
+type Recordado = { t: number; via: "movil" | "correo" | "whatsapp" };
+
 export default function Cuestionarios({ datos }: { datos: DatosCuestionarios }) {
-  const { semana, semanas, abierta, ultimoDia, filas } = datos;
+  const { semana, semanas, abierta, ultimoDia, correoActivo, filas } = datos;
   const clave = `recordados-revision:${semana}`;
-  const [recordados, setRecordados] = useState<Record<string, number>>({});
+  const [recordados, setRecordados] = useState<Record<string, Recordado>>({});
   const [sinAvisosApi, setSinAvisosApi] = useState<Set<string>>(new Set());
   const [enviando, setEnviando] = useState<string | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
@@ -27,8 +31,14 @@ export default function Cuestionarios({ datos }: { datos: DatosCuestionarios }) 
 
   useEffect(() => {
     try {
+      const bruto = JSON.parse(localStorage.getItem(clave) ?? "{}") as Record<string, Recordado | number>;
+      /* Los de antes guardaban solo la hora */
       // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage solo existe en el navegador
-      setRecordados(JSON.parse(localStorage.getItem(clave) ?? "{}") as Record<string, number>);
+      setRecordados(
+        Object.fromEntries(
+          Object.entries(bruto).map(([id, v]) => [id, typeof v === "number" ? { t: v, via: "movil" as const } : v])
+        )
+      );
     } catch {
       /* sin almacenamiento */
     }
@@ -37,7 +47,23 @@ export default function Cuestionarios({ datos }: { datos: DatosCuestionarios }) 
   const enviados = filas.filter((f) => f.enviado);
   const pendientes = filas.filter((f) => !f.enviado);
   const sinAvisos = (f: FilaCuestionario) => f.sinAvisos || sinAvisosApi.has(f.id);
-  const porRecordar = pendientes.filter((f) => !sinAvisos(f) && !recordados[f.id]);
+  /* Por correo solo si está configurado y tiene email */
+  const porCorreoPosible = (f: FilaCuestionario) => correoActivo && f.tieneEmail;
+  const porRecordar = pendientes.filter((f) => (!sinAvisos(f) || porCorreoPosible(f)) && !recordados[f.id]);
+
+  function apuntar(nuevos: Record<string, Recordado>) {
+    setRecordados(nuevos);
+    try {
+      localStorage.setItem(clave, JSON.stringify(nuevos));
+    } catch {
+      /* nada */
+    }
+  }
+
+  const textoWhatsApp = (f: FilaCuestionario) =>
+    `¡Hola ${f.nombre.split(" ")[0]}! Te falta enviar tu revisión de la semana 📋 ${
+      ultimoDia ? "Hoy es el último día (hasta las 23:59)." : "Tienes hasta el lunes a las 23:59."
+    } Son un par de minutos y la necesito para ajustar tu plan:\nhttps://app.livfit.es/mi-progreso?revision=1`;
 
   async function recordar(ids: string[], quien: string) {
     if (ids.length === 0) return;
@@ -49,24 +75,27 @@ export default function Cuestionarios({ datos }: { datos: DatosCuestionarios }) 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clienteIds: ids, ultimoDia }),
       });
-      const j = (await r.json()) as { ok: boolean; enviados?: number; sinAvisos?: string[] };
+      const j = (await r.json()) as { ok: boolean; sinAvisos?: string[]; porCorreo?: string[]; sinNada?: string[] };
       if (!j.ok) throw new Error();
       const sin = new Set(j.sinAvisos ?? []);
+      const correo = new Set(j.porCorreo ?? []);
+      const nada = new Set(j.sinNada ?? []);
       const ahora = ahoraMs();
       const nuevos = { ...recordados };
-      for (const id of ids) if (!sin.has(id)) nuevos[id] = ahora;
-      setRecordados(nuevos);
-      setSinAvisosApi((prev) => new Set([...prev, ...sin]));
-      try {
-        localStorage.setItem(clave, JSON.stringify(nuevos));
-      } catch {
-        /* nada */
+      for (const id of ids) {
+        if (correo.has(id)) nuevos[id] = { t: ahora, via: "correo" };
+        else if (!sin.has(id)) nuevos[id] = { t: ahora, via: "movil" };
       }
-      const llegaron = ids.length - sin.size;
+      apuntar(nuevos);
+      setSinAvisosApi((prev) => new Set([...prev, ...sin]));
+      const movil = ids.filter((id) => !sin.has(id)).length;
+      const partes = [
+        movil ? `${movil} al móvil` : "",
+        correo.size ? `${correo.size} por correo` : "",
+      ].filter(Boolean);
       setAviso(
-        sin.size > 0
-          ? `Recordatorio enviado a ${llegaron}. ${sin.size === 1 ? "1 no tiene" : `${sin.size} no tienen`} avisos activados: escríbeles por el chat.`
-          : `Recordatorio enviado a ${llegaron === 1 ? "1 cliente" : `${llegaron} clientes`}.`
+        (partes.length ? `Recordatorio enviado: ${partes.join(" y ")}.` : "No se ha enviado ningún recordatorio.") +
+          (nada.size ? ` ${nada.size === 1 ? "A 1 no le llega" : `A ${nada.size} no les llega`} por ninguna vía: usa WhatsApp.` : "")
       );
     } catch {
       setAviso("No se ha podido enviar. Inténtalo de nuevo.");
@@ -136,32 +165,55 @@ export default function Cuestionarios({ datos }: { datos: DatosCuestionarios }) 
               {sinAvisos(f) && (
                 <div className="text-atenuado text-[12px] flex items-center gap-1">
                   <BellOff size={11} /> Sin avisos en su móvil
+                  {porCorreoPosible(f) ? " · le llega por correo" : ""}
                 </div>
               )}
             </div>
             {!abierta ? (
               <span className="text-atenuado text-[12.5px] shrink-0">No enviado</span>
-            ) : sinAvisos(f) ? (
-              <Link href={`/clientes/${f.id}?vista=chat`} className="chip !text-[12.5px] !flex items-center gap-1.5 shrink-0">
-                <MessageCircle size={13} /> Escribirle
-              </Link>
             ) : recordados[f.id] ? (
-              <button
-                className="chip !text-[12.5px] !flex items-center gap-1.5 shrink-0 text-verde"
-                title="Volver a recordar"
-                disabled={enviando !== null}
-                onClick={() => void recordar([f.id], f.id)}
-              >
-                <Check size={13} /> Recordado {hora(recordados[f.id])}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-verde text-[12.5px] flex items-center gap-1">
+                  <Check size={13} />
+                  {recordados[f.id].via === "correo" ? "Correo" : recordados[f.id].via === "whatsapp" ? "WhatsApp" : "Recordado"}{" "}
+                  {hora(recordados[f.id].t)}
+                </span>
+                <a
+                  href={enlaceWhatsApp(textoWhatsApp(f), f.telefono)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mini"
+                  aria-label={`Recordárselo a ${f.nombre} por WhatsApp`}
+                  title="WhatsApp"
+                >
+                  <MessageCircle size={15} />
+                </a>
+              </div>
             ) : (
-              <button
-                className="chip !text-[12.5px] !flex items-center gap-1.5 shrink-0"
-                disabled={enviando !== null}
-                onClick={() => void recordar([f.id], f.id)}
-              >
-                <Bell size={13} /> {enviando === f.id ? "Enviando…" : "Recordar"}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(!sinAvisos(f) || porCorreoPosible(f)) && (
+                  <button
+                    className="chip !text-[12.5px] !flex items-center gap-1.5"
+                    disabled={enviando !== null}
+                    onClick={() => void recordar([f.id], f.id)}
+                  >
+                    {sinAvisos(f) ? <Mail size={13} /> : <Bell size={13} />}{" "}
+                    {enviando === f.id ? "Enviando…" : sinAvisos(f) ? "Correo" : "Recordar"}
+                  </button>
+                )}
+                <a
+                  href={enlaceWhatsApp(textoWhatsApp(f), f.telefono)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => apuntar({ ...recordados, [f.id]: { t: ahoraMs(), via: "whatsapp" } })}
+                  className={sinAvisos(f) && !porCorreoPosible(f) ? "chip !text-[12.5px] !flex items-center gap-1.5" : "mini"}
+                  aria-label={`Recordárselo a ${f.nombre} por WhatsApp`}
+                  title="WhatsApp"
+                >
+                  <MessageCircle size={sinAvisos(f) && !porCorreoPosible(f) ? 13 : 15} />
+                  {sinAvisos(f) && !porCorreoPosible(f) && "WhatsApp"}
+                </a>
+              </div>
             )}
           </div>
         ))}

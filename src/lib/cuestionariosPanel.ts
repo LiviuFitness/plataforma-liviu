@@ -1,5 +1,6 @@
 import { lunesDe, semanaDeRevision } from "@/lib/revision";
 import { clienteServicio } from "@/lib/push";
+import { correoDisponible } from "@/lib/correo";
 import type { crearClienteServidor } from "@/lib/supabase/servidor";
 
 type Db = Awaited<ReturnType<typeof crearClienteServidor>>;
@@ -16,6 +17,9 @@ export interface FilaCuestionario {
   respuestas: { pregunta: string; respuesta: string }[];
   /** Sin avisos en el móvil: el recordatorio no le llegaría */
   sinAvisos: boolean;
+  /** Para WhatsApp (34612345678) y si se le puede escribir un correo */
+  telefono: string | null;
+  tieneEmail: boolean;
 }
 
 export interface DatosCuestionarios {
@@ -24,6 +28,8 @@ export interface DatosCuestionarios {
   /** Sábado, domingo o lunes de esa semana: se puede recordar */
   abierta: boolean;
   ultimoDia: boolean;
+  /** Hay correo configurado (RESEND_API_KEY) */
+  correoActivo: boolean;
   filas: FilaCuestionario[];
 }
 
@@ -48,7 +54,8 @@ export async function cargarCuestionarios(supabase: Db, hoy: string, pedida?: st
   const abierta = semana === semanaDeRevision(hoy) && (dia === 6 || dia === 0 || dia === 1);
 
   const [{ data: clientes }, { data: preguntas }, { data: respuestas }] = await Promise.all([
-    supabase.from("profiles").select("id, nombre, avatar_url").eq("rol", "cliente").eq("estado", "activo").order("nombre"),
+    /* «*»: el teléfono puede no existir aún si falta su SQL */
+    supabase.from("profiles").select("*").eq("rol", "cliente").eq("estado", "activo").order("nombre"),
     supabase.from("preguntas_revision").select("*").order("orden"),
     supabase.from("respuestas_revision").select("cliente_id, pregunta_id, respuesta, creado_en").eq("semana", semana),
   ]);
@@ -90,8 +97,10 @@ export async function cargarCuestionarios(supabase: Db, hoy: string, pedida?: st
         .filter((r) => String(r.respuesta).trim())
         .map((r) => ({ pregunta: preg.get(r.pregunta_id as string)!.texto, respuesta: String(r.respuesta) })),
       sinAvisos: !conSub.has(c.id as string),
+      telefono: ((c as { telefono?: string | null }).telefono ?? null) || null,
+      tieneEmail: String((c as { email?: string }).email ?? "").includes("@"),
     };
   });
 
-  return { semana, semanas, abierta, ultimoDia: abierta && dia === 1, filas };
+  return { semana, semanas, abierta, ultimoDia: abierta && dia === 1, correoActivo: correoDisponible(), filas };
 }

@@ -1,3 +1,4 @@
+import { correoDisponible, correoRevision, enviarCorreo } from "@/lib/correo";
 import { clienteServicio, enviarAvisos, pushDisponible } from "@/lib/push";
 import { proximaRenovacion } from "@/lib/renovaciones";
 import type { Plan } from "@/lib/tipos";
@@ -114,6 +115,26 @@ export async function GET(request: Request) {
     ]);
     if ((preguntas ?? 0) > 0) {
       const ya = new Set((respondidos ?? []).map((r) => r.cliente_id as string));
+      /* El lunes, último día: por correo a quien le falta y no tiene
+       * avisos en el móvil (solo si el correo está configurado) */
+      if (esLunes && correoDisponible()) {
+        const faltan = (clientes ?? []).map((c) => c.id as string).filter((id) => !ya.has(id));
+        if (faltan.length) {
+          const [{ data: subs }, { data: datos }] = await Promise.all([
+            db.from("push_suscripciones").select("usuario_id").in("usuario_id", faltan),
+            db.from("profiles").select("id, nombre, email").in("id", faltan),
+          ]);
+          const conMovil = new Set((subs ?? []).map((s) => s.usuario_id as string));
+          await Promise.all(
+            (datos ?? [])
+              .filter((p) => !conMovil.has(p.id as string) && String(p.email ?? "").includes("@"))
+              .map(async (p) => {
+                const c = correoRevision(String(p.nombre), true);
+                if (await enviarCorreo(String(p.email), c.asunto, c.html, c.texto)) enviadosRevision++;
+              })
+          );
+        }
+      }
       enviadosRevision = await enviarAvisos(
         (clientes ?? []).map((c) => c.id as string).filter((id) => !ya.has(id)),
         "revision",

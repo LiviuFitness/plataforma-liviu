@@ -1,12 +1,14 @@
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 import { clienteServicio, enviarAvisos, pushDisponible } from "@/lib/push";
+import { correoDisponible, correoRevision, enviarCorreo } from "@/lib/correo";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Recordatorio de la revisión semanal, a mano desde Revisiones ›
- * Cuestionarios. Solo el entrenador. Devuelve a quién no le ha podido
- * llegar (sin avisos activados en su móvil).
+ * Cuestionarios. Solo el entrenador. Aviso al móvil a quien lo tiene
+ * activado; a quien no, por correo (si está configurado). Devuelve a
+ * quién le ha llegado por correo y a quién por ninguna vía.
  */
 export async function POST(request: Request) {
   const usuario = await obtenerUsuario();
@@ -23,7 +25,7 @@ export async function POST(request: Request) {
 
   const db = clienteServicio();
   const [{ data: perfiles }, { data: subs }] = await Promise.all([
-    db.from("profiles").select("id, nombre, avisos").in("id", ids),
+    db.from("profiles").select("id, nombre, email, avisos").in("id", ids),
     db.from("push_suscripciones").select("usuario_id").in("usuario_id", ids),
   ]);
   const pila = new Map((perfiles ?? []).map((p) => [p.id as string, String(p.nombre).split(" ")[0]]));
@@ -44,5 +46,19 @@ export async function POST(request: Request) {
     url: "/mi-progreso?revision=1",
     etiqueta: "revision",
   }));
-  return Response.json({ ok: true, enviados, sinAvisos });
+  /* Sin avisos en el móvil: por correo */
+  const porCorreo: string[] = [];
+  if (correoDisponible() && sinAvisos.length) {
+    const perfil = new Map((perfiles ?? []).map((p) => [p.id as string, p]));
+    await Promise.all(
+      sinAvisos.map(async (id) => {
+        const p = perfil.get(id);
+        if (!p?.email) return;
+        const c = correoRevision(String(p.nombre), ultimoDia);
+        if (await enviarCorreo(String(p.email), c.asunto, c.html, c.texto)) porCorreo.push(id);
+      })
+    );
+  }
+  const sinNada = sinAvisos.filter((id) => !porCorreo.includes(id));
+  return Response.json({ ok: true, enviados, sinAvisos, porCorreo, sinNada });
 }
