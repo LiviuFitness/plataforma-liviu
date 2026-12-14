@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowLeft, Check, Copy, MessageCircle, Send } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Copy, Mail, MessageCircle, Send } from "lucide-react";
 import { emailValido, esSinAcceso } from "@/lib/accesoClientes";
 
 export type FilaAcceso = {
@@ -50,7 +50,7 @@ function leerPegado(texto: string, filas: FilaAcceso[]) {
   return { asignados, sinCasar };
 }
 
-export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
+export default function DarAcceso({ filas, correoActivo = false }: { filas: FilaAcceso[]; correoActivo?: boolean }) {
   const router = useRouter();
   const porDar = useMemo(() => filas.filter((f) => f.estado !== "ok"), [filas]);
   /* Por enviar: aún no les ha llegado nada (con o sin correo puesto) ·
@@ -77,6 +77,26 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
   const [enviando, setEnviando] = useState<string | null>(null);
   const [enlaces, setEnlaces] = useState<Record<string, string>>({});
   const [copiado, setCopiado] = useState<string | null>(null);
+  /* Correo «Activa tus avisos» a todos los que ya han entrado y no los tienen */
+  const [avisoCorreo, setAvisoCorreo] = useState<"inicial" | "confirmar" | "enviando" | "hecho" | "error">("inicial");
+  const [conCorreoAvisos, setConCorreoAvisos] = useState<Set<string>>(new Set());
+
+  async function correoActivarATodos(ids: string[]) {
+    setAvisoCorreo("enviando");
+    try {
+      const r = await fetch("/api/avisos/activar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clienteIds: ids }),
+      });
+      const j = (await r.json()) as { ok: boolean; enviados?: string[] };
+      if (!j.ok) throw new Error();
+      setConCorreoAvisos(new Set(j.enviados ?? []));
+      setAvisoCorreo("hecho");
+    } catch {
+      setAvisoCorreo("error");
+    }
+  }
 
   const correoDe = (id: string) => (correos[id] ?? "").trim().toLowerCase();
   const valido = (id: string) => emailValido(correoDe(id)) && !esSinAcceso(correoDe(id));
@@ -355,12 +375,49 @@ export default function DarAcceso({ filas }: { filas: FilaAcceso[] }) {
           <div className="text-atenuado text-[12.5px] leading-snug mb-1">
             No les llegan tus mensajes ni los recordatorios. En su Inicio les sale cómo activarlos; si tardan, recuérdaselo.
           </div>
+          {correoActivo && sinAvisos.some((f) => f.estado === "ok") && (
+            <div className="my-2.5">
+              {avisoCorreo === "inicial" && (
+                <button className="chip !flex items-center gap-1.5" onClick={() => setAvisoCorreo("confirmar")}>
+                  <Mail size={14} /> Enviar correo a todos ({sinAvisos.filter((f) => f.estado === "ok").length})
+                </button>
+              )}
+              {avisoCorreo === "confirmar" && (
+                <div className="superficie px-3.5 py-3 text-[13px] leading-snug">
+                  <div className="mb-2">
+                    Les llegará un correo con los pasos para activar los avisos (iPhone y Android) y un botón para abrir la app.
+                  </div>
+                  <div className="flex gap-2">
+                    <button className="chip" onClick={() => setAvisoCorreo("inicial")}>
+                      Cancelar
+                    </button>
+                    <button
+                      className="cta !mb-0 !py-2 !px-3.5 !w-auto !text-[13px]"
+                      onClick={() => void correoActivarATodos(sinAvisos.filter((f) => f.estado === "ok").map((f) => f.id))}
+                    >
+                      Enviar a {sinAvisos.filter((f) => f.estado === "ok").length}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {avisoCorreo === "enviando" && <div className="text-atenuado text-[13px]">Enviando…</div>}
+              {avisoCorreo === "hecho" && (
+                <div className="text-verde text-[13px] flex items-center gap-1.5">
+                  <Check size={14} /> Correo enviado a {conCorreoAvisos.size}.
+                </div>
+              )}
+              {avisoCorreo === "error" && <div className="text-peligro text-[13px]">No se ha podido enviar. Inténtalo de nuevo.</div>}
+            </div>
+          )}
           {sinAvisos.map((f) => (
             <div key={f.id} className="py-2 border-b border-borde last:border-0 flex items-center gap-2.5">
               <span className={`w-[9px] h-[9px] rounded-full shrink-0 ${f.estado === "ok" ? "bg-aviso" : "bg-borde-2"}`} />
               <div className="flex-1 min-w-0">
                 <b className="text-[14px] break-words">{f.nombre}</b>
-                <div className="text-atenuado text-[12.5px]">{f.estado === "ok" && f.entro ? `Entró ${cuando(f.entro)}` : "Aún no ha entrado"}</div>
+                <div className="text-atenuado text-[12.5px]">
+                  {f.estado === "ok" && f.entro ? `Entró ${cuando(f.entro)}` : "Aún no ha entrado"}
+                  {conCorreoAvisos.has(f.id) && <span className="text-verde"> · correo enviado</span>}
+                </div>
               </div>
               {f.estado === "ok" && (
                 <a

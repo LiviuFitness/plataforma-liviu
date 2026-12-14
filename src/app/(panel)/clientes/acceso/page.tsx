@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { correoDisponible } from "@/lib/correo";
 import { crearClienteServidor } from "@/lib/supabase/servidor";
 import { estadosAcceso, soyEntrenador } from "@/lib/accesoServidor";
 import { clienteServicio } from "@/lib/push";
@@ -21,5 +22,5 @@ export default async function PaginaDarAcceso() {
     const e = estados[c.id] ?? { estado: "ok" as const, email: null, enviado: null, entro: null };
     return { id: c.id, nombre: c.nombre as string, activo: c.estado === "activo", avisos: conAvisos.has(c.id), ...e };
   });
-  return <DarAcceso filas={filas} />;
+  return <DarAcceso filas={filas} correoActivo={correoDisponible()} />;
 }

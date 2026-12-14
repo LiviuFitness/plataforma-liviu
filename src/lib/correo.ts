@@ -84,3 +84,19 @@ export function correoRevision(nombre: string, ultimoDia: boolean) {
     texto: `¡Hola ${pila}!\n\n${parrafos.join("\n\n")}\n\nRellénala aquí: ${URL_APP}/mi-progreso?revision=1\n\nLiviu\n\n${pie}`,
   };
 }
+
+/** Pedir que activen los avisos de la app (a quien no los tiene) */
+export function correoActivarAvisos(nombre: string) {
+  const pila = nombre.split(" ")[0] || "";
+  const asunto = `${pila}, activa los avisos de LivFit para no perderte nada`;
+  const parrafos = [
+    "Ahora mismo no tienes activados los avisos de la app, así que no te llegan mis mensajes, los recordatorios de entrenar ni el de la revisión semanal.",
+    "Activarlos son 20 segundos: abre la app y, en Inicio, toca la tarjeta «Activa tus avisos».",
+    "En iPhone, antes tienes que añadir la app a la pantalla de inicio (botón Compartir › «Añadir a pantalla de inicio») y abrirla desde ese icono. En Android, acepta cuando el móvil te pregunte si permites las notificaciones.",
+  ];
+  return {
+    asunto,
+    html: plantillaCorreo({ saludo: `¡Hola ${pila}!`, parrafos, boton: "Abrir LivFit", ruta: "/inicio" }),
+    texto: `¡Hola ${pila}!\n\n${parrafos.join("\n\n")}\n\nAbre la app: ${URL_APP}/inicio\n\nLiviu`,
+  };
+}
