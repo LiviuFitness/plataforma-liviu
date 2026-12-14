@@ -14,6 +14,7 @@ import { leerIntervalos } from "@/lib/intervalos";
 import SesionIntervalos from "@/componentes/SesionIntervalos";
 import { reglaSubir } from "@/lib/listosSubir";
 import { rampaAproximacion } from "@/lib/rampa";
+import { aTiempoDeCompletar, delCuando, ejerciciosQueFaltan } from "@/lib/completarSesion";
 
 export const dynamic = "force-dynamic";
 
@@ -77,10 +78,13 @@ interface FilaSesionPrevia {
 /** Sesión de entrenamiento: carga el día prescrito y lo realizado la última vez. */
 export default async function PaginaSesion({
   params,
+  searchParams,
 }: {
   params: Promise<{ diaId: string }>;
+  searchParams: Promise<{ completar?: string }>;
 }) {
   const { diaId } = await params;
+  const { completar: completarId } = await searchParams;
   const supabase = await crearClienteServidor();
   const user = await obtenerUsuario();
   if (!user) redirect("/login");
@@ -300,7 +304,28 @@ export default async function PaginaSesion({
     })
   );
 
-  const ejercicios: EjercicioSesion[] = filasDia.map((e) => ({
+  /* «Completar lo que faltó» de una sesión ya guardada (últimos 3 días):
+   * solo los ejercicios sin ninguna serie hecha */
+  let completar: { sesionId: string; cuando: string; faltan: Set<string> } | null = null;
+  if (completarId) {
+    const { data: guardada } = await supabase
+      .from("sesiones")
+      .select("id, fecha_inicio, dia_id, series_realizadas ( rutina_ejercicio_id, completada )")
+      .eq("id", completarId)
+      .eq("cliente_id", user.id)
+      .maybeSingle();
+    const faltan =
+      guardada && guardada.dia_id === diaId && aTiempoDeCompletar(guardada.fecha_inicio as string)
+        ? ejerciciosQueFaltan(
+            filasDia.map((e) => e.id),
+            (guardada.series_realizadas ?? []) as { rutina_ejercicio_id: string | null; completada: boolean }[]
+          )
+        : [];
+    if (faltan.length === 0) redirect(guardada ? `/mi-progreso/sesion/${guardada.id}` : "/inicio");
+    completar = { sesionId: guardada!.id as string, cuando: delCuando(guardada!.fecha_inicio as string), faltan: new Set(faltan) };
+  }
+
+  const ejercicios: EjercicioSesion[] = filasDia.filter((e) => !completar || completar.faltan.has(e.id)).map((e) => ({
       subirHoy: extras.get(e.id)?.subirHoy ?? null,
       rampa: extras.get(e.id)?.rampa ?? null,
       rutinaEjercicioId: e.id,
@@ -342,6 +367,23 @@ export default async function PaginaSesion({
     .order("creado_en");
   const gimnasios = (filasGym ?? []).map(aGimnasio);
   const ultimoGym = ((previas ?? []) as unknown as FilaSesionPrevia[]).find((s) => s.gimnasio_id)?.gimnasio_id ?? null;
+
+  if (completar) {
+    return (
+      <SesionEnCurso
+        gimnasios={gimnasios}
+        gimnasioInicial={gimnasios.some((g) => g.id === ultimoGym) ? ultimoGym : (gimnasios[0]?.id ?? null)}
+        avisoDescanso
+        conIA={!!process.env.ANTHROPIC_API_KEY}
+        pesoKg={ultimoPeso?.peso ? Number(ultimoPeso.peso) : null}
+        clienteId={user.id}
+        diaId={dia.id}
+        nombreDia={`Completar ${dia.nombre} ${completar.cuando}`}
+        ejerciciosIniciales={ejercicios}
+        completar={{ sesionId: completar.sesionId }}
+      />
+    );
+  }
 
   return (
     <SesionEnCurso

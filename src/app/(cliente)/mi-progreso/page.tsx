@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
-import { calcularRevisionSemanal, lunesDe } from "@/lib/revision";
+import { calcularRevisionSemanal, lunesDe, semanaDeRevision } from "@/lib/revision";
 import { resolverFotosProgreso } from "@/lib/fotosProgreso";
 import { resolverProgresoEntreno } from "@/lib/progresoEntreno";
 import MiProgreso from "./MiProgreso";
@@ -22,6 +22,8 @@ export default async function PaginaMiProgreso() {
   if (!user) redirect("/login");
 
   const semanaActualISO = lunesDe(new Date().toLocaleDateString("sv-SE"));
+  /* El lunes la revisión aún es la de la semana pasada (último día) */
+  const semanaRevisionISO = semanaDeRevision(new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" }));
   const hace17semanas = new Date();
   hace17semanas.setDate(hace17semanas.getDate() - 17 * 7);
 
@@ -54,7 +56,7 @@ export default async function PaginaMiProgreso() {
       .from("respuestas_revision")
       .select("*")
       .eq("cliente_id", user.id)
-      .eq("semana", semanaActualISO),
+      .eq("semana", semanaRevisionISO),
     /* Los hábitos de la semana, que salieron de Inicio: allí solo se
      * marca el de hoy. */
     supabase.from("habitos").select("*").eq("cliente_id", user.id).order("orden"),
@@ -93,10 +95,10 @@ export default async function PaginaMiProgreso() {
 
   /* Las 2 preguntas de la semana: se eligen la primera vez que alguien
    * abre la revisión de esta semana y valen para todos */
-  const { data: rotativas } = await supabase.rpc("rotativas_de_semana", { p_semana: semanaActualISO });
+  const { data: rotativas } = await supabase.rpc("rotativas_de_semana", { p_semana: semanaRevisionISO });
   const rotativasIds = ((rotativas ?? []) as string[]).filter(Boolean);
   /* Hasta el 6-dic contestan el Google Forms: la de la app empieza el 12 */
-  const preguntasSemana = semanaActualISO < "2026-12-07" ? [] : preguntasDeLaSemana((preguntas ?? []) as unknown as PreguntaSemanal[], rotativasIds);
+  const preguntasSemana = semanaRevisionISO < "2026-12-07" ? [] : preguntasDeLaSemana((preguntas ?? []) as unknown as PreguntaSemanal[], rotativasIds);
 
   const semanas = calcularRevisionSemanal(
     (medidas ?? []).map((m) => ({ fecha: m.fecha, peso: m.peso }))
@@ -123,7 +125,7 @@ export default async function PaginaMiProgreso() {
       preguntas={preguntasSemana}
       rotativasIds={rotativasIds}
       respuestasSemana={(respuestasSemana ?? []) as RespuestaRevision[]}
-      semanaActualISO={semanaActualISO}
+      semanaActualISO={semanaRevisionISO}
       habitos={(habitos ?? []) as Habito[]}
       registrosHabitos={(registrosHabitos ?? []) as HabitoRegistro[]}
       constancia={{ diasEntrenados, hoyISO: enMadrid(new Date()), objetivo: objetivoSemana }}

@@ -12,8 +12,8 @@ import { BLOQUES, diaCorto, type PreguntaSemanal } from "@/lib/revisionSemanal";
  * fijas (escala 1-10, opciones, número o texto) y 2 «de la semana» que
  * van por turnos.
  *
- * Solo se puede responder SÁBADO o DOMINGO: la revisión mira la semana
- * entera. La comprobación es con la hora del propio móvil: el servidor
+ * Solo se puede responder SÁBADO o DOMINGO, o el LUNES con retraso (cuenta
+ * como la semana anterior): la revisión mira la semana entera. La comprobación es con la hora del propio móvil: el servidor
  * va en UTC y un sábado a las 00:30 en España allí todavía es viernes. */
 export default function CuestionarioSemanal({
   clienteId,
@@ -34,7 +34,7 @@ export default function CuestionarioSemanal({
 }) {
   const router = useRouter();
   const diaSemana = new Date().getDay();
-  const esFinDeSemana = siempreAbierta || diaSemana === 6 || diaSemana === 0;
+  const esFinDeSemana = siempreAbierta || diaSemana === 6 || diaSemana === 0 || diaSemana === 1;
   const respuestasPorPregunta = new Map(respuestasSemana.map((r) => [r.pregunta_id, r.respuesta]));
   const enviada = preguntas.length > 0 && respuestasSemana.length > 0;
   const rotativas = new Set(rotativasIds);
@@ -129,7 +129,11 @@ export default function CuestionarioSemanal({
             {enviada ? "Revisión enviada" : "Tu revisión de la semana"}
           </span>
           <span className="block text-atenuado text-[12.5px] leading-snug">
-            {enviada ? "Toca para ver tus respuestas" : "Abierta hasta el domingo a las 23:59"}
+            {enviada
+              ? "Toca para ver tus respuestas"
+              : diaSemana === 1
+                ? "Último día: hasta hoy a las 23:59"
+                : "Abierta hasta el lunes a las 23:59"}
           </span>
         </span>
         <button

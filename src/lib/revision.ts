@@ -20,6 +20,16 @@ export function lunesDe(fechaISO: string): string {
   return lunes.toISOString().slice(0, 10);
 }
 
+/** La semana de la revisión semanal. Se rellena sábado, domingo o (con
+ * retraso) el lunes: el lunes todavía cuenta como la semana anterior. */
+export function semanaDeRevision(fechaISO: string): string {
+  const lunes = lunesDe(fechaISO);
+  if (new Date(fechaISO + "T00:00:00").getDay() !== 1) return lunes;
+  const d = new Date(lunes + "T00:00:00");
+  d.setDate(d.getDate() - 7);
+  return d.toLocaleDateString("sv-SE");
+}
+
 /** Agrupa las medidas de peso por semana (lunes-domingo) y calcula variaciones. */
 export function calcularRevisionSemanal(
   medidas: { fecha: string; peso: number | null }[]

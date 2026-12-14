@@ -30,6 +30,7 @@ const sinTildes = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}
 const PANTALLAS: { titulo: string; href: string; palabras: string }[] = [
   { titulo: "Hoy", href: "/hoy", palabras: "hoy inicio pendiente bandeja" },
   { titulo: "Revisión del sábado", href: "/revision", palabras: "revision revisiones sabado ronda borradores" },
+  { titulo: "Cuestionarios de la semana", href: "/revision?vista=cuestionarios", palabras: "cuestionarios cuestionario formulario revision respuestas recordatorio enviados" },
   { titulo: "Clientes", href: "/clientes", palabras: "clientes carpetas lista" },
   { titulo: "Tabla de clientes", href: "/clientes/tabla", palabras: "tabla excel ingresos cobros pagos cuotas" },
   { titulo: "Plantillas", href: "/plantillas", palabras: "plantillas plantilla mesociclo dieta" },

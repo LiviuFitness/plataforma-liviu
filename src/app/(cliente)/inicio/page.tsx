@@ -33,6 +33,7 @@ import { fotoEntreno } from "@/lib/fotoEntreno";
 import TarjetaInstalar from "@/componentes/TarjetaInstalar";
 import TarjetaAvisos from "@/componentes/TarjetaAvisos";
 import TarjetaVisto from "./TarjetaVisto";
+import TarjetaCompletarSesion from "./TarjetaCompletarSesion";
 import TarjetaRevisionSemanal from "./TarjetaRevisionSemanal";
 import ProximoMeso, { type ProximoMesoVista } from "./ProximoMeso";
 import type { BorradorMeso } from "@/lib/borradorMeso";
@@ -594,6 +595,7 @@ export default async function PaginaInicio() {
 
       {/* Entreno que dejó a medias en este móvil: seguirlo o cerrarlo */}
       <EntrenoAMedias clienteId={user.id} />
+      <TarjetaCompletarSesion clienteId={user.id} />
       {/* Sábado y domingo: su revisión semanal, que vive en Mi progreso */}
       <TarjetaRevisionSemanal clienteId={user.id} />
 

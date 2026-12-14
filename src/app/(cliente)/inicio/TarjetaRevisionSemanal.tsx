@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { Check, ClipboardCheck } from "lucide-react";
 import { crearClienteServidor } from "@/lib/supabase/servidor";
-import { lunesDe } from "@/lib/revision";
+import { semanaDeRevision } from "@/lib/revision";
 
 /**
- * Sábado y domingo, arriba en Inicio: su revisión semanal. El cuestionario
+ * Sábado, domingo y (último día, con retraso) lunes, arriba en Inicio: su revisión semanal. El cuestionario
  * vive en Mi progreso y desde Inicio no se veía; este botón lo abre ya
  * desplegado (/mi-progreso?revision=1). Si ya la ha enviado, queda una
  * línea pequeña para verla. El resto de la semana no sale.
@@ -14,9 +14,10 @@ export default async function TarjetaRevisionSemanal({ clienteId }: { clienteId:
   const ahora = new Date();
   const hoy = ahora.toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
   const diaSemana = new Date(`${hoy}T12:00:00Z`).getUTCDay(); // 0 domingo, 6 sábado
-  if (diaSemana !== 0 && diaSemana !== 6) return null;
+  if (diaSemana !== 0 && diaSemana !== 6 && diaSemana !== 1) return null;
 
-  const semana = lunesDe(hoy);
+  /* El lunes todavía es la de la semana pasada */
+  const semana = semanaDeRevision(hoy);
   const supabase = await crearClienteServidor();
   const [{ count: preguntas }, { count: respuestas }] = await Promise.all([
     supabase.from("preguntas_revision").select("id", { count: "exact", head: true }),
@@ -47,6 +48,7 @@ export default async function TarjetaRevisionSemanal({ clienteId }: { clienteId:
   }
 
   const domingo = diaSemana === 0;
+  const lunes = diaSemana === 1;
   return (
     <section className="tarjeta tarjeta-verde !mb-3 !p-4 anim-entrada-1">
       <div className="flex items-start gap-3.5">
@@ -55,7 +57,7 @@ export default async function TarjetaRevisionSemanal({ clienteId }: { clienteId:
         </span>
         <div className="flex-1 min-w-0">
           <div className="text-verde text-[11.5px] font-bold tracking-[0.08em] uppercase">
-            {domingo ? "Hoy toca · domingo" : "Ya puedes · sábado"}
+            {lunes ? "Último día · lunes" : domingo ? "Hoy toca · domingo" : "Ya puedes · sábado"}
           </div>
           <div className="font-bold text-[18px] leading-tight mt-0.5">Tu revisión semanal</div>
           <div className="text-atenuado text-[13px] leading-snug mt-1">
@@ -70,7 +72,11 @@ export default async function TarjetaRevisionSemanal({ clienteId }: { clienteId:
         Rellenar mi revisión →
       </Link>
       <div className="text-atenuado text-[12px] text-center mt-2">
-        {domingo ? "Tienes hasta esta noche a las 23:59" : "Abierta hasta el domingo a las 23:59"}
+        {lunes
+          ? "Tienes hasta esta noche a las 23:59"
+          : domingo
+            ? "Si hoy no te da tiempo, tienes hasta mañana lunes a las 23:59"
+            : "Abierta hasta el lunes a las 23:59"}
       </div>
     </section>
   );

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Trophy } from "lucide-react";
+import { ArrowLeft, ListPlus, Trophy } from "lucide-react";
+import { aTiempoDeCompletar, cuandoFueCorto, ejerciciosQueFaltan } from "@/lib/completarSesion";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
 
 export const dynamic = "force-dynamic";
@@ -110,6 +111,25 @@ export default async function PaginaSesionHecha({ params }: { params: Promise<{ 
   });
   const nombreDia = (sesion.rutina_dias as unknown as { nombre: string } | null)?.nombre ?? "Entreno";
 
+  /* ¿Le faltaron ejercicios y aún está a tiempo de completarlos? Y si
+   * ya la completó otro día, cuándo (sin la columna aún: no se enseña) */
+  const [{ data: diaFila }, { data: hechas }, { data: marca }] = await Promise.all([
+    supabase.from("rutina_dias").select("rutina_ejercicios ( id, orden, ejercicios ( nombre ) )").eq("id", sesion.dia_id).maybeSingle(),
+    supabase.from("series_realizadas").select("rutina_ejercicio_id, completada").eq("sesion_id", sesion.id),
+    supabase.from("sesiones").select("completada_en").eq("id", sesion.id).maybeSingle(),
+  ]);
+  const ejDia = ((diaFila?.rutina_ejercicios ?? []) as unknown as { id: string; orden: number; ejercicios: { nombre: string } | null }[])
+    .slice()
+    .sort((a, b) => a.orden - b.orden);
+  const faltanIds = aTiempoDeCompletar(sesion.fecha_inicio)
+    ? ejerciciosQueFaltan(
+        ejDia.map((e) => e.id),
+        (hechas ?? []) as { rutina_ejercicio_id: string | null; completada: boolean }[]
+      )
+    : [];
+  const faltanNombres = ejDia.filter((e) => faltanIds.includes(e.id)).map((e) => e.ejercicios?.nombre ?? "Ejercicio");
+  const completadaEn = (marca as { completada_en?: string | null } | null)?.completada_en ?? null;
+
   const records = ejercicios
     .map(([k, g]) => {
       const m = mejor(g.series);
@@ -125,6 +145,21 @@ export default async function PaginaSesionHecha({ params }: { params: Promise<{ 
       </Link>
       <div className="text-atenuado text-[13px] first-letter:uppercase">{fecha}</div>
       <h1 className="h1 !mt-0.5 !mb-1">{nombreDia}</h1>
+      {completadaEn && (
+        <div className="text-atenuado text-[12.5px] mb-2">Completada después, {cuandoFueCorto(completadaEn)}</div>
+      )}
+      {faltanNombres.length > 0 && (
+        <Link
+          href={`/sesion/${sesion.dia_id}?completar=${sesion.id}`}
+          className="tarjeta tarjeta-acento !mb-4 flex items-center gap-3 anim-pulsable"
+        >
+          <ListPlus size={20} className="text-acento shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="font-bold text-[14.5px] leading-tight">Completar lo que faltó</div>
+            <div className="text-atenuado text-[12.5px] leading-snug break-words">{faltanNombres.join(", ")}</div>
+          </div>
+        </Link>
+      )}
       {(sesion.prs_pre != null || sesion.sensacion != null || sesion.expres) && (
         <div className="sub mb-4 flex items-center gap-2">
           {sesion.prs_pre != null && <span>Llegaste {EMOJIS[sesion.prs_pre]}</span>}

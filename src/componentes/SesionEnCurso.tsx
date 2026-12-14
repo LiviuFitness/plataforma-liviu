@@ -61,6 +61,7 @@ const fmtKg = (kg: number) => kg.toLocaleString("es-ES", { maximumFractionDigits
 import type { VezEjercicio } from "@/lib/historialEjercicio";
 import { admiteExpres, duracionEstimada, versionExpres } from "@/lib/expres";
 import { encolar, subirSesion, type SesionParaSubir } from "@/lib/subirSesion";
+import { completarSesion } from "@/lib/completarSesion";
 import Switch from "@/componentes/Switch";
 import { agujeroDe, gradosBanco, type Gimnasio } from "@/lib/gimnasios";
 import { HojaAgujero, PastillaBanco, SelectorGimnasio } from "@/componentes/GimnasioSesion";
@@ -485,6 +486,7 @@ export default function SesionEnCurso({
   gimnasioInicial = null,
   avisoDescanso = false,
   microciclo,
+  completar,
 }: {
   clienteId: string;
   diaId: string;
@@ -522,6 +524,9 @@ export default function SesionEnCurso({
   /** Rutina y semana de este día: si al guardar la rutina ha pasado a la
    * semana siguiente, se enseña el resumen del microciclo completado */
   microciclo?: { rutinaId: string; semana: number };
+  /** Completar una sesión ya guardada: solo trae los ejercicios que
+   * faltaron y, al terminar, se suman a ESA sesión (no se crea otra) */
+  completar?: { sesionId: string };
 }) {
   const router = useRouter();
   const [ejercicios, setEjercicios] = useState(ejerciciosIniciales);
@@ -689,6 +694,9 @@ export default function SesionEnCurso({
    * cambió mientras tanto, se descarta el autoguardado y se empieza
    * de cero para no mezclar series de un día distinto). */
   useEffect(() => {
+    /* Completando una sesión guardada: no se mezcla con el autoguardado
+     * del entreno normal de este día */
+    if (completar) return;
     const guardado = leerAutosave(clienteId, diaId);
     /* Vale si todos sus ejercicios siguen en el día; y, salvo en exprés
      * (que lleva menos a propósito), si están todos. */
@@ -723,7 +731,7 @@ export default function SesionEnCurso({
    * editados, sensación…) se persiste al momento. Así, si la app se
    * cierra sin querer a mitad de entreno, nada se pierde. */
   useEffect(() => {
-    if (!hidratado.current || fase === "previo") return;
+    if (!hidratado.current || fase === "previo" || completar) return;
     localStorage.setItem(
       claveAutosave(clienteId, diaId),
       JSON.stringify({
@@ -741,7 +749,7 @@ export default function SesionEnCurso({
         guardadoEn: Date.now(),
       })
     );
-  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId, nombreDia, nombreCliente]);
+  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId, nombreDia, nombreCliente, completar]);
 
   /* Reloj: tiempo de sesión y cuenta atrás del descanso */
   useEffect(() => {
@@ -1191,6 +1199,42 @@ export default function SesionEnCurso({
   async function insertarSesion(): Promise<boolean> {
     setError("");
     const supabase = crearClienteNavegador();
+
+    if (completar) {
+      const haySust = ejercicios.some((e) => e.sustituto);
+      const series = ejercicios.flatMap((e) =>
+        e.series.map((s, j) => {
+          const carga = parsearCarga(s.kg);
+          const reps = parsearRepsRealizadas(s.reps);
+          const rir = parsearRir(s.rir);
+          return {
+            rutina_ejercicio_id: e.rutinaEjercicioId,
+            ...(e.ejercicioId ? { ejercicio_id: e.ejercicioId } : {}),
+            orden: j,
+            tipo: s.tipo,
+            kg: carga.kg,
+            carga_texto: carga.carga_texto,
+            reps: reps.reps,
+            reps_extra: reps.reps_extra,
+            ...(reps.reps_parciales !== null ? { reps_parciales: reps.reps_parciales } : {}),
+            rir: rir.rir,
+            tecnica: rir.tecnica,
+            completada: s.completada,
+            ...(haySust ? { ejercicio_sustituto_id: e.sustituto?.id ?? null } : {}),
+          };
+        })
+      );
+      const r = await completarSesion(supabase, completar.sesionId, series, nota);
+      if (r === "sin-red") {
+        setError("Ahora mismo no hay conexión. No cierres esta pantalla y vuelve a pulsar cuando tengas red.");
+        return false;
+      }
+      if (r === "error") {
+        setError("No se pudo guardar. Inténtalo de nuevo.");
+        return false;
+      }
+      return true;
+    }
 
     /* Se pregunta AQUÍ y no al abrir la pantalla a propósito: el caso
      * que de verdad pasa es que el cliente lo apunte en su móvil

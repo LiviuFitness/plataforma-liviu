@@ -101,12 +101,13 @@ export async function GET(request: Request) {
     }));
   }
 
-  /* Revisión semanal: el sábado se abre, el domingo se recuerda */
+  /* Revisión semanal: el sábado se abre, el domingo se recuerda y el
+   * lunes (último día, cuenta como la semana pasada) a quien falte */
   let enviadosRevision = 0;
   /* Hasta el 6-dic los clientes aún contestan el Google Forms */
-  if ((esSabado || esDomingo) && hoyMadrid >= "2026-12-12") {
+  if ((esSabado || esDomingo || esLunes) && hoyMadrid >= "2026-12-12") {
     const [a, m, d] = hoyMadrid.split("-").map(Number);
-    const lunes = new Date(Date.UTC(a, m - 1, d - (esSabado ? 5 : 6))).toISOString().slice(0, 10);
+    const lunes = new Date(Date.UTC(a, m - 1, d - (esSabado ? 5 : esDomingo ? 6 : 7))).toISOString().slice(0, 10);
     const [{ count: preguntas }, { data: respondidos }] = await Promise.all([
       db.from("preguntas_revision").select("id", { count: "exact", head: true }).eq("activa", true),
       db.from("respuestas_revision").select("cliente_id").eq("semana", lunes),
@@ -124,12 +125,19 @@ export async function GET(request: Request) {
                 url: "/mi-progreso?revision=1",
                 etiqueta: "revision",
               }
-            : {
-                titulo: `¿Cómo ha ido tu semana, ${pila.get(id)}?`,
-                cuerpo: "Hoy es el último día para enviar tu revisión de la semana.",
-                url: "/mi-progreso?revision=1",
-                etiqueta: "revision",
-              }
+            : esDomingo
+              ? {
+                  titulo: `¿Cómo ha ido tu semana, ${pila.get(id)}?`,
+                  cuerpo: "Envía hoy tu revisión de la semana. Si no te da tiempo, tienes hasta mañana.",
+                  url: "/mi-progreso?revision=1",
+                  etiqueta: "revision",
+                }
+              : {
+                  titulo: `Último día para tu revisión, ${pila.get(id)} 📋`,
+                  cuerpo: "Hoy hasta las 23:59. Tu entrenador la necesita para ajustar tu semana.",
+                  url: "/mi-progreso?revision=1",
+                  etiqueta: "revision",
+                }
       );
     }
   }

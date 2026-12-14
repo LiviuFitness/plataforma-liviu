@@ -18,6 +18,8 @@ import { informe as calcularInforme, semanaDelInforme, type EntradaCliente } fro
 import { semanasDelMeso } from "@/lib/semanasMeso";
 import { cargarResumenClientes } from "@/lib/resumenClientes";
 import ResumenClientes from "./ResumenClientes";
+import Cuestionarios from "./Cuestionarios";
+import { cargarCuestionarios } from "@/lib/cuestionariosPanel";
 export const dynamic = "force-dynamic";
 
 const DIA = 86400000;
@@ -28,13 +30,20 @@ const DIA = 86400000;
  * de la semana y, al abrir a alguien, todo lo que hace falta para decidir
  * su ajuste de dieta y de entreno.
  */
-export default async function PaginaRevision({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
+export default async function PaginaRevision({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string; semana?: string }>;
+}) {
   const supabase = await crearClienteServidor();
   const ahora = new Date().getTime();
   const hoyISO = hoyMadrid(ahora);
   /* Por defecto, la revisión del sábado por bloques; la ronda cliente a
    * cliente (con el informe) sigue en ?vista=ronda */
-  const vista = (await searchParams).vista;
+  const { vista, semana } = await searchParams;
+  if (vista === "cuestionarios") {
+    return <Cuestionarios datos={await cargarCuestionarios(supabase, hoyISO, semana)} />;
+  }
   if (vista === "clientes") {
     return <ResumenClientes datos={await cargarResumenClientes(supabase, hoyISO)} />;
   }
