@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Clock, Dumbbell, Trash2, Trophy } from "lucide-react";
+import { useRef, useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, Clock, Dumbbell, Trash2, Trophy } from "lucide-react";
 import { crearClienteNavegador } from "@/lib/supabase/cliente";
 import { Avatar } from "@/componentes/ui";
 import EstadoVacio from "@/componentes/EstadoVacio";
@@ -68,6 +69,14 @@ export default function MuroEntrenos({
   const [entrenos, setEntrenos] = useState(iniciales);
   const [borrando, setBorrando] = useState<string | null>(null);
   const [ahora] = useState(() => new Date());
+  /* Si una reacción no se guarda, se avisa (antes se desmarcaba sin más) */
+  const [aviso, setAviso] = useState("");
+  const temporizadorAviso = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function avisar(texto: string) {
+    setAviso(texto);
+    if (temporizadorAviso.current) clearTimeout(temporizadorAviso.current);
+    temporizadorAviso.current = setTimeout(() => setAviso(""), 5000);
+  }
 
   async function reaccionar(e: EntrenoMuro, tipo: Tipo) {
     if (!puedoReaccionar || e.cliente_id === yoId) return;
@@ -92,6 +101,13 @@ export default function MuroEntrenos({
       : await supabase.from("reacciones_entreno").insert({ entreno_id: e.id, cliente_id: yoId, tipo });
     if (error) {
       cambiar(!quito);
+      avisar(
+        !navigator.onLine
+          ? "Sin conexión: no se ha guardado la reacción. Prueba cuando tengas cobertura."
+          : quito
+            ? "No se ha podido quitar la reacción. Inténtalo de nuevo."
+            : "No se ha podido guardar la reacción. Inténtalo de nuevo y, si sigue sin ir, avisa a Liviu."
+      );
       return;
     }
     if (!quito) {
@@ -129,7 +145,18 @@ export default function MuroEntrenos({
     <>
       {!puedoReaccionar && !esEntrenador && (
         <div className="text-atenuado text-[12.5px] mb-3 leading-snug">
-          Para reaccionar a los entrenos de los demás, aparece en la comunidad desde tu perfil.
+          Los botones están en gris porque ahora mismo no apareces en la comunidad, y solo pueden
+          reaccionar quienes aparecen. Actívalo en{" "}
+          <Link href="/perfil" className="text-acento underline underline-offset-2">
+            tu perfil
+          </Link>{" "}
+          («Aparecer en la comunidad») y podrás dar 🔥 💪 👏.
+        </div>
+      )}
+      {aviso && (
+        <div className="banner banner-peligro mb-3 anim-aparecer" role="alert">
+          <AlertTriangle size={15} className="shrink-0 mt-px" />
+          <span>{aviso}</span>
         </div>
       )}
       {entrenos.map((e) => {

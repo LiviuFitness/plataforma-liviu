@@ -53,6 +53,10 @@ import {
   Zap, AlertCircle, Flame,
   Watch,
   TrendingUp,
+  Pause,
+  Play,
+  Clock,
+  Minus,
 } from "lucide-react";
 import type { AlternativaSesion } from "@/lib/alternativasSesion";
 
@@ -151,6 +155,42 @@ interface AutosaveSesion {
   /** Solo en presenciales: el aviso «Presencial en curso» del panel */
   nombreCliente?: string;
   guardadoEn?: number;
+  /** Cronómetro en pausa desde esta hora (ms) y pausas ya cerradas */
+  pausaDesde?: number | null;
+  pausaAcumMs?: number;
+  /** Última serie marcada: hora real y segundos de entreno en ese momento */
+  ultimaSerie?: { en: number; seg: number } | null;
+  /** Duración corregida a mano en la pantalla final */
+  duracionFinalSeg?: number | null;
+}
+
+/** Segundos de entreno que cuentan: desde el inicio, sin las pausas */
+function segundosActivos(inicio: number | null, pausaAcumMs: number, pausaDesde: number | null, ahora: number) {
+  if (inicio === null) return 0;
+  const pausado = pausaAcumMs + (pausaDesde !== null ? ahora - pausaDesde : 0);
+  return Math.max(0, Math.floor((ahora - inicio - pausado) / 1000));
+}
+
+/** Hora real y segundos de entreno de este momento */
+function marcaAhora(inicio: number | null, pausaAcumMs: number, pausaDesde: number | null) {
+  const ahora = Date.now();
+  return { en: ahora, seg: segundosActivos(inicio, pausaAcumMs, pausaDesde, ahora) };
+}
+
+/** Si la última serie fue hace más de esto, al terminar se pregunta si
+ * se le olvidó darle a «Terminar» */
+const OLVIDO_TERMINAR_SEG = 20 * 60;
+
+/** «1 h 04» / «48 min» */
+function fmtDuracion(seg: number) {
+  const min = Math.round(seg / 60);
+  const h = Math.floor(min / 60);
+  return h ? `${h} h ${String(min % 60).padStart(2, "0")}` : `${min} min`;
+}
+
+/** «19:42» en hora de aquí */
+function fmtHora(ms: number) {
+  return new Date(ms).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 }
 
 /** Con gimnasio elegido, la referencia ("Hace 4 días", kg en gris) sale
@@ -532,6 +572,18 @@ export default function SesionEnCurso({
   const [ejercicios, setEjercicios] = useState(ejerciciosIniciales);
   const [inicio, setInicio] = useState<number | null>(null);
   const [transcurrido, setTranscurrido] = useState(0);
+  /* Pausa del cronómetro: mientras está en pausa el tiempo no cuenta */
+  const [pausaDesde, setPausaDesde] = useState<number | null>(null);
+  const [pausaAcumMs, setPausaAcumMs] = useState(0);
+  /* Para preguntar «¿Terminaste a las 19:42?» si se le olvidó terminar */
+  const [ultimaSerie, setUltimaSerie] = useState<{ en: number; seg: number } | null>(null);
+  /* Duración corregida a mano (manda sobre el reloj) */
+  const [duracionFinalSeg, setDuracionFinalSeg] = useState<number | null>(null);
+  const [preguntarFin, setPreguntarFin] = useState(false);
+  const [editandoDuracion, setEditandoDuracion] = useState(false);
+  const [yaPreguntadoFin, setYaPreguntadoFin] = useState(false);
+  /** La duración que se guarda */
+  const duracionSeg = duracionFinalSeg ?? transcurrido;
   const [descanso, setDescanso] = useState<{ total: number; fin: number } | null>(null);
   const [restante, setRestante] = useState(0);
   const [descansoAcumuladoSeg, setDescansoAcumuladoSeg] = useState(0);
@@ -718,9 +770,21 @@ export default function SesionEnCurso({
       setDescansoAcumuladoSeg(guardado.descansoAcumuladoSeg ?? 0);
       setExpres(!!guardado.expres);
       if (guardado.gimnasioId !== undefined) setGimnasioId(guardado.gimnasioId);
+      setPausaDesde(guardado.pausaDesde ?? null);
+      setPausaAcumMs(guardado.pausaAcumMs ?? 0);
+      setUltimaSerie(guardado.ultimaSerie ?? null);
+      setDuracionFinalSeg(guardado.duracionFinalSeg ?? null);
       /* «Darlo por terminado con lo hecho» desde Inicio: directo al final */
-      if (guardado.fase === "entrenando" && new URLSearchParams(window.location.search).get("terminar") === "1")
+      if (guardado.fase === "entrenando" && new URLSearchParams(window.location.search).get("terminar") === "1") {
+        const seg = segundosActivos(guardado.inicio, guardado.pausaAcumMs ?? 0, guardado.pausaDesde ?? null, Date.now());
+        if (
+          guardado.duracionFinalSeg == null &&
+          guardado.ultimaSerie &&
+          seg - guardado.ultimaSerie.seg > OLVIDO_TERMINAR_SEG
+        )
+          setPreguntarFin(true);
         setFase("final");
+      }
       /* eslint-enable react-hooks/set-state-in-effect */
     }
     hidratado.current = true;
@@ -747,15 +811,22 @@ export default function SesionEnCurso({
         nombreDia,
         nombreCliente: nombreCliente || undefined,
         guardadoEn: Date.now(),
-      })
+        pausaDesde,
+        pausaAcumMs,
+        ultimaSerie,
+        duracionFinalSeg,
+      } satisfies AutosaveSesion)
     );
-  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId, nombreDia, nombreCliente, completar]);
+  }, [clienteId, diaId, fase, inicio, prsPre, sensacion, nota, ejercicios, descansoAcumuladoSeg, expres, gimnasioId, nombreDia, nombreCliente, completar, pausaDesde, pausaAcumMs, ultimaSerie, duracionFinalSeg]);
 
   /* Reloj: tiempo de sesión y cuenta atrás del descanso */
   useEffect(() => {
     if (inicio === null) return;
+    /* Al pausar o seguir, el reloj se pone al día sin esperar al tic */
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTranscurrido(segundosActivos(inicio, pausaAcumMs, pausaDesde, Date.now()));
     const intervalo = setInterval(() => {
-      setTranscurrido(Math.floor((Date.now() - inicio) / 1000));
+      setTranscurrido(segundosActivos(inicio, pausaAcumMs, pausaDesde, Date.now()));
       setDescanso((d) => {
         if (!d) return d;
         const quedan = Math.max(0, Math.ceil((d.fin - Date.now()) / 1000));
@@ -773,7 +844,33 @@ export default function SesionEnCurso({
       });
     }, 250);
     return () => clearInterval(intervalo);
-  }, [inicio]);
+  }, [inicio, pausaAcumMs, pausaDesde]);
+
+  /** Pausa o sigue el cronómetro de la sesión */
+  function alternarPausa() {
+    const ahora = Date.now();
+    if (pausaDesde !== null) {
+      setPausaAcumMs((p) => p + (ahora - pausaDesde));
+      setPausaDesde(null);
+    } else {
+      setPausaDesde(ahora);
+    }
+  }
+
+  /** Terminar: si la última serie fue hace mucho, antes de nada se
+   * pregunta si se le olvidó darle a terminar (y se guarda hasta ahí) */
+  function irAlFinal() {
+    const { seg } = marcaAhora(inicio, pausaAcumMs, pausaDesde);
+    if (
+      !completar &&
+      !yaPreguntadoFin &&
+      duracionFinalSeg === null &&
+      ultimaSerie &&
+      seg - ultimaSerie.seg > OLVIDO_TERMINAR_SEG
+    )
+      setPreguntarFin(true);
+    setFase("final");
+  }
 
   /* El aviso de récord se retira solo tras unos segundos. */
   useEffect(() => {
@@ -910,6 +1007,7 @@ export default function SesionEnCurso({
     parchearSerie(ei, si, relleno);
 
     if (ahoraCompletada) {
+      setUltimaSerie(marcaAhora(inicio, pausaAcumMs, pausaDesde));
       if ("vibrate" in navigator) navigator.vibrate(12);
       bajarAlSiguiente(ei, si);
       const ejercicio = ejercicios[ei];
@@ -1126,7 +1224,7 @@ export default function SesionEnCurso({
       });
     }
     if (sesionAnterior.duracionSeg !== null) {
-      const deltaMin = Math.round((transcurrido - sesionAnterior.duracionSeg) / 60);
+      const deltaMin = Math.round((duracionSeg - sesionAnterior.duracionSeg) / 60);
       if (deltaMin !== 0) {
         deltas.push({
           texto: `${deltaMin > 0 ? "+" : ""}${deltaMin} min`,
@@ -1160,7 +1258,7 @@ export default function SesionEnCurso({
   /* Pesas, contando descansos: unas 4,5 MET (Compendium of Physical
    * Activities). Es orientativo: el reloj, si lo hay, manda. */
   const kcalEstimadas =
-    pesoKg && transcurrido > 60 ? Math.round((4.5 * pesoKg * transcurrido) / 3600) : null;
+    pesoKg && duracionSeg > 60 ? Math.round((4.5 * pesoKg * duracionSeg) / 3600) : null;
 
   /** Kcal que se guardan: las del reloj si las ha apuntado; si no, la
    * estimación (null si no hay peso con el que estimar). */
@@ -1279,7 +1377,9 @@ export default function SesionEnCurso({
         cliente_id: clienteId,
         dia_id: diaId,
         fecha_inicio: fechaInicio,
-        fecha_fin: new Date().toISOString(),
+        /* Inicio + lo entrenado: sin pausas y con la duración corregida
+         * (todas las pantallas calculan los minutos con fecha_fin) */
+        fecha_fin: new Date(Date.parse(fechaInicio) + duracionSeg * 1000).toISOString(),
         prs_pre: prsPre,
         sensacion,
         notas_cliente: nota.trim() || null,
@@ -1371,7 +1471,7 @@ export default function SesionEnCurso({
       .rpc("compartir_entreno", {
         p_fecha_inicio: fechaGuardada.current,
         p_nombre_dia: nombreDia,
-        p_duracion_seg: transcurrido,
+        p_duracion_seg: duracionSeg,
         p_series: completadas,
         p_tonelaje_kg: compartir.kilos ? Math.round(tonelaje) : null,
         p_records: records.map((r) => ({ nombre: r.nombre, kg: compartir.kilos ? r.kg : null })),
@@ -1508,7 +1608,59 @@ export default function SesionEnCurso({
   /* --------- Pantalla final: resumen, sensación y nota --------- */
   if (fase === "final") {
     return (
-      <div className="anim-aparecer">
+      <>
+        {preguntarFin && ultimaSerie && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-[3px] z-40 flex items-end justify-center anim-fondo-aparece">
+            <div
+              className="w-full max-w-[480px] bg-[#0E1215] border border-borde rounded-t-[20px] p-[18px] anim-hoja-sube"
+              style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 18px)" }}
+              role="dialog"
+              aria-label="¿Terminaste antes?"
+            >
+              <div className="flex items-center gap-2 mb-1">
+                <Clock size={18} className="text-aviso shrink-0" />
+                <div className="font-bold text-[17px]">¿Terminaste a las {fmtHora(ultimaSerie.en)}?</div>
+              </div>
+              <div className="text-atenuado text-[13.5px] leading-snug mb-4">
+                {nombreCliente ? "Su" : "Tu"} última serie fue a las {fmtHora(ultimaSerie.en)} y el reloj ha
+                seguido corriendo. Si se olvidó darle a terminar, se guarda solo lo entrenado.
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 mb-4 text-center">
+                <div className="rounded-[12px] border border-acento bg-acento/10 py-2.5">
+                  <div className="num-grande !text-[24px] text-acento">{fmtDuracion(ultimaSerie.seg)}</div>
+                  <div className="text-[11.5px] text-atenuado">hasta la última serie</div>
+                </div>
+                <div className="rounded-[12px] border border-borde-2 bg-campo py-2.5">
+                  <div className="num-grande !text-[24px] text-atenuado line-through decoration-1">
+                    {fmtDuracion(transcurrido)}
+                  </div>
+                  <div className="text-[11.5px] text-atenuado">con el reloj corriendo</div>
+                </div>
+              </div>
+              <button
+                className="cta w-full mb-2"
+                onClick={() => {
+                  setYaPreguntadoFin(true);
+                  setDuracionFinalSeg(Math.max(60, ultimaSerie.seg));
+                  setPreguntarFin(false);
+                }}
+              >
+                Sí, guardar {fmtDuracion(ultimaSerie.seg)}
+              </button>
+              <button
+                className="ghost w-full !py-3 !text-[14px]"
+                onClick={() => {
+                  setYaPreguntadoFin(true);
+                  setPreguntarFin(false);
+                }}
+              >
+                No, el tiempo real ({fmtDuracion(transcurrido)})
+              </button>
+            </div>
+          </div>
+        )}
+        {/* Fuera de anim-aparecer: su transform descolocaría la hoja fija */}
+        <div className="anim-aparecer">
         <button
           className="mini mb-4"
           onClick={() => setFase("entrenando")}
@@ -1536,7 +1688,7 @@ export default function SesionEnCurso({
             </div>
           </div>
           <div>
-            <div className="num-grande !text-[32px] tabular-nums">{fmt(transcurrido)}</div>
+            <div className="num-grande !text-[32px] tabular-nums">{fmtDuracion(duracionSeg)}</div>
             <div className="texto-secundario mt-1">duración</div>
           </div>
           {kcalSesion() && (
@@ -1549,6 +1701,31 @@ export default function SesionEnCurso({
             </div>
           )}
         </div>
+
+        {/* Corregir la duración: si se quedó el reloj corriendo */}
+        {!completar && !editandoDuracion && (
+          <div className="text-center mb-2">
+            <button
+              type="button"
+              className="text-acento text-[12.5px] inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => {
+                setDuracionFinalSeg(Math.max(60, Math.round(duracionSeg / 60) * 60));
+                setEditandoDuracion(true);
+              }}
+            >
+              <Pencil size={12} /> Corregir duración
+            </button>
+          </div>
+        )}
+        {!completar && editandoDuracion && (
+          <EditorDuracion
+            minutos={Math.round(duracionSeg / 60)}
+            onMinutos={(m) => setDuracionFinalSeg(m * 60)}
+            minutosUltimaSerie={ultimaSerie ? Math.max(1, Math.round(ultimaSerie.seg / 60)) : null}
+            relojSeg={transcurrido}
+            onReloj={() => setDuracionFinalSeg(null)}
+          />
+        )}
 
         {/* Secundarios: una línea fina, sin tarjetas de más */}
         <div className="text-center text-atenuado text-[13px] mb-5">
@@ -1627,7 +1804,7 @@ export default function SesionEnCurso({
             datos={{
               nombreDia,
               fecha: inicio !== null ? new Date(inicio) : new Date(),
-              duracionSeg: transcurrido,
+              duracionSeg,
               tonelajeKg: tonelaje,
               series: completadas,
               repeticiones: repsTotales,
@@ -1712,6 +1889,7 @@ export default function SesionEnCurso({
           {accionGuardando === "analisis" ? "Guardando…" : "Ver análisis completo"}
         </button>
       </div>
+      </>
     );
   }
 
@@ -1766,13 +1944,34 @@ export default function SesionEnCurso({
             <Sun size={16} />
           </button>
         )}
-        <div className="text-atenuado text-[13px] flex items-center gap-1 tabular-nums shrink-0">
-          <Timer size={13} /> {fmt(transcurrido)} ·{" "}
-          <span className={todoCompleto ? "text-acento font-semibold" : ""}>
-            {completadas}/{totalSeries}
-          </span>
-        </div>
+        <button
+          type="button"
+          className={`flex items-center gap-1 rounded-full border px-2 py-1 text-[13px] tabular-nums shrink-0 cursor-pointer anim-pulsable ${
+            pausaDesde !== null ? "border-aviso/60 bg-aviso/10 text-aviso" : "border-borde-2 text-atenuado"
+          }`}
+          onClick={alternarPausa}
+          aria-pressed={pausaDesde !== null}
+          aria-label={pausaDesde !== null ? "Cronómetro en pausa: tocar para seguir" : "Pausar el cronómetro"}
+        >
+          {pausaDesde !== null ? <Play size={12} /> : <Pause size={12} />} {fmt(transcurrido)}
+        </button>
+        <span
+          className={`text-[13px] tabular-nums shrink-0 ${todoCompleto ? "text-acento font-semibold" : "text-atenuado"}`}
+        >
+          {completadas}/{totalSeries}
+        </span>
       </div>
+      {pausaDesde !== null && (
+        <div className="banner banner-aviso !items-center mb-2 anim-aparecer" role="status">
+          <Pause size={15} className="shrink-0" />
+          <span className="flex-1">
+            Cronómetro en pausa desde las <b>{fmtHora(pausaDesde)}</b>
+          </span>
+          <button className="cta cta-mini !py-1.5" onClick={alternarPausa}>
+            Seguir
+          </button>
+        </div>
+      )}
       {avisoPantalla && (
         <div className="text-acento text-[12.5px] mb-2 anim-aparecer">{avisoPantalla}</div>
       )}
@@ -2299,11 +2498,11 @@ export default function SesionEnCurso({
 
       {ejercicios.length > 0 &&
         (todoCompleto ? (
-          <button className="cta anim-pop anim-pulsable" onClick={() => setFase("final")}>
+          <button className="cta anim-pop anim-pulsable" onClick={irAlFinal}>
             Terminar sesión ✓
           </button>
         ) : (
-          <button className="ghost w-full" onClick={() => setFase("final")}>
+          <button className="ghost w-full" onClick={irAlFinal}>
             Terminar antes de tiempo
           </button>
         ))}
@@ -2341,7 +2540,7 @@ export default function SesionEnCurso({
                   clase: "border-borde-2 bg-campo",
                   accion: () => {
                     setHojaSalir(false);
-                    setFase("final");
+                    irAlFinal();
                   },
                 },
                 {
@@ -2400,6 +2599,85 @@ export default function SesionEnCurso({
 
 /** Antes de empezar: el día completo o su versión exprés, con lo que
  * se queda y lo que sale para que no haya sorpresas. */
+/** Corregir la duración en la pantalla final: −/+ de 5 en 5 y botones
+ * rápidos. Las kcal estimadas se recalculan solas con la duración. */
+function EditorDuracion({
+  minutos,
+  onMinutos,
+  minutosUltimaSerie,
+  relojSeg,
+  onReloj,
+}: {
+  minutos: number;
+  onMinutos: (m: number) => void;
+  minutosUltimaSerie: number | null;
+  relojSeg: number;
+  onReloj: () => void;
+}) {
+  const relojMin = Math.round(relojSeg / 60);
+  return (
+    <section className="tarjeta !p-3.5 mt-3 anim-aparecer">
+      <div className="flex items-center gap-2 mb-1">
+        <Pencil size={14} className="text-acento shrink-0" />
+        <div className="font-bold text-[14px] flex-1">Corregir duración</div>
+      </div>
+      <div className="text-atenuado text-[12.5px] mb-3">
+        ¿Se quedó el reloj corriendo? Ajusta lo entrenado de verdad.
+      </div>
+      <div className="flex items-center justify-center gap-4 mb-3">
+        <button
+          type="button"
+          className="mini !w-11 !h-11"
+          onClick={() => onMinutos(Math.max(1, minutos - 5))}
+          aria-label="5 minutos menos"
+        >
+          <Minus size={18} />
+        </button>
+        <div className="text-center min-w-[110px]">
+          <div className="num-grande !text-[30px] tabular-nums">{minutos}</div>
+          <div className="texto-secundario">minutos</div>
+        </div>
+        <button
+          type="button"
+          className="mini !w-11 !h-11"
+          onClick={() => onMinutos(Math.min(300, minutos + 5))}
+          aria-label="5 minutos más"
+        >
+          <Plus size={18} />
+        </button>
+      </div>
+      <div className="flex flex-wrap justify-center gap-1.5 mb-2">
+        {[45, 60, 75, 90].map((m) => (
+          <button
+            key={m}
+            type="button"
+            className={`chip ${minutos === m ? "!text-acento !border-acento/60" : ""}`}
+            onClick={() => onMinutos(m)}
+          >
+            {m} min
+          </button>
+        ))}
+        {minutosUltimaSerie !== null && minutosUltimaSerie < relojMin && (
+          <button
+            type="button"
+            className={`chip ${minutos === minutosUltimaSerie ? "!text-acento !border-acento/60" : ""}`}
+            onClick={() => onMinutos(minutosUltimaSerie)}
+          >
+            Hasta la última serie ({minutosUltimaSerie})
+          </button>
+        )}
+      </div>
+      {relojMin !== minutos && (
+        <div className="text-center">
+          <button type="button" className="text-atenuado text-[11.5px] underline underline-offset-2 cursor-pointer" onClick={onReloj}>
+            El reloj marca {fmtDuracion(relojSeg)}: usar ese
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SelectorExpres({
   ejercicios,
   expres,

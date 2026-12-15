@@ -3,6 +3,13 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ListPlus, Trophy } from "lucide-react";
 import { aTiempoDeCompletar, cuandoFueCorto, ejerciciosQueFaltan } from "@/lib/completarSesion";
 import { crearClienteServidor, obtenerUsuario } from "@/lib/supabase/servidor";
+import DuracionSesion from "./DuracionSesion";
+
+/** Días durante los que se puede corregir la duración de una sesión */
+const DIAS_CORREGIR_DURACION = 3;
+function aTiempoDeCorregir(limite: number, ahora = Date.now()) {
+  return ahora < limite;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -113,11 +120,19 @@ export default async function PaginaSesionHecha({ params }: { params: Promise<{ 
 
   /* ¿Le faltaron ejercicios y aún está a tiempo de completarlos? Y si
    * ya la completó otro día, cuándo (sin la columna aún: no se enseña) */
-  const [{ data: diaFila }, { data: hechas }, { data: marca }] = await Promise.all([
+  const [{ data: diaFila }, { data: hechas }, { data: marca }, { data: filaKcal }] = await Promise.all([
     supabase.from("rutina_dias").select("rutina_ejercicios ( id, orden, ejercicios ( nombre ) )").eq("id", sesion.dia_id).maybeSingle(),
     supabase.from("series_realizadas").select("rutina_ejercicio_id, completada").eq("sesion_id", sesion.id),
     supabase.from("sesiones").select("completada_en").eq("id", sesion.id).maybeSingle(),
+    /* Aparte: si faltara la columna, el resto de la página sigue igual */
+    supabase.from("sesiones").select("kcal, kcal_reloj").eq("id", sesion.id).maybeSingle(),
   ]);
+  const kcalFila = filaKcal as { kcal?: number | null; kcal_reloj?: boolean } | null;
+  const kcalEstimada = kcalFila?.kcal != null && !kcalFila.kcal_reloj ? kcalFila.kcal : null;
+  /* Corregir la duración (si se quedó el reloj corriendo): unos días */
+  const limiteCorregir = new Date(sesion.fecha_inicio).getTime() + DIAS_CORREGIR_DURACION * 86400000;
+  const duracionEditable = minutos !== null && aTiempoDeCorregir(limiteCorregir);
+  const hastaCorregir = new Date(limiteCorregir).toLocaleDateString("es-ES", { weekday: "long", timeZone: "Europe/Madrid" });
   const ejDia = ((diaFila?.rutina_ejercicios ?? []) as unknown as { id: string; orden: number; ejercicios: { nombre: string } | null }[])
     .slice()
     .sort((a, b) => a.orden - b.orden);
@@ -169,7 +184,7 @@ export default async function PaginaSesionHecha({ params }: { params: Promise<{ 
         </div>
       )}
 
-      <div className={`grid ${minutos !== null ? "grid-cols-3" : "grid-cols-2"} gap-2.5 mb-4`}>
+      <div className={`grid grid-flow-row-dense ${minutos !== null ? "grid-cols-3" : "grid-cols-2"} gap-2.5 mb-4`}>
         <div className="tarjeta !mb-0 !p-3 text-center">
           <div className="num-grande !text-[24px] tabular-nums">
             {tonelaje >= 1000 ? `${num(tonelaje / 1000)} t` : `${num(tonelaje, 0)}`}
@@ -177,10 +192,14 @@ export default async function PaginaSesionHecha({ params }: { params: Promise<{ 
           <div className="texto-secundario">{tonelaje >= 1000 ? "levantadas" : "kg movidos"}</div>
         </div>
         {minutos !== null && (
-          <div className="tarjeta !mb-0 !p-3 text-center">
-            <div className="num-grande !text-[24px] tabular-nums">{minutos}</div>
-            <div className="texto-secundario">minutos</div>
-          </div>
+          <DuracionSesion
+            sesionId={sesion.id}
+            fechaInicio={sesion.fecha_inicio}
+            minutos={minutos}
+            editable={duracionEditable}
+            hasta={`el ${hastaCorregir}`}
+            kcal={kcalEstimada}
+          />
         )}
         <div className="tarjeta !mb-0 !p-3 text-center">
           <div className="num-grande !text-[24px] tabular-nums">{efectivas.length}</div>
